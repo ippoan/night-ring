@@ -242,7 +242,8 @@ part_night() {
   hangup
   until_ok 20 "警報" siren
   adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
-  retry "タイルで OFF" ringer 1 -- tile
+  # 短い間に何度もタイルを押すとシステム UI が受け付けなくなるので、通知の「OFFにする」と同じ経路で切る
+  adb shell am broadcast -n $PKG/.ActionReceiver -a night_off >/dev/null
   until_ok 20 "バイブへ戻る" ringer 1
   sleep 3
   until_ok 5 "おやすみモードを手動 ON で固定しない" zen 0

@@ -32,6 +32,8 @@ object NightController {
     private const val CHECK_MS = 15 * 60_000L
     private const val POSTPONE_MS = 60_000L
     const val SETTLE_MS = 2_000L
+    private const val POLICY_TRIES = 10
+    private const val POLICY_WAIT_MS = 50L
     private val handler = Handler(Looper.getMainLooper())
     private const val VOLUME_PROBLEM = "着信音量を上げられませんでした"
     private val CONDITION: Uri = Uri.parse("condition://org.ippoan.nightring/night")
@@ -221,9 +223,14 @@ object NightController {
     private fun isManualDndOn(nm: NotificationManager): Boolean {
         if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_PRIORITY) return false
         if (Build.VERSION.SDK_INT < 30) return true
-        val all = nm.consolidatedNotificationPolicy
-        val global = nm.notificationPolicy
-        return all.priorityCategories == global.priorityCategories && all.priorityCallSenders == global.priorityCallSenders
+        // 自分のルールを止めた直後は、合わせた結果がまだ古い。OS が計算し直すのを少しだけ待つ
+        repeat(POLICY_TRIES) {
+            val all = nm.consolidatedNotificationPolicy
+            val global = nm.notificationPolicy
+            if (all.priorityCategories == global.priorityCategories && all.priorityCallSenders == global.priorityCallSenders) return true
+            Thread.sleep(POLICY_WAIT_MS)
+        }
+        return false
     }
 
     private fun nightVolume(am: AudioManager, store: Store): Int {
