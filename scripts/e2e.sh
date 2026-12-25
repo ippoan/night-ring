@@ -22,6 +22,7 @@ fail() {
     adb shell dumpsys audio | head -1500
   } > "$OUT/fail-dumpsys.txt" || true
   adb logcat -d > "$OUT/fail-logcat.txt" || true
+  read_ui > "$OUT/fail-ui.xml" || true
   grep -E 'NightRing|AndroidRuntime' "$OUT/fail-logcat.txt" | tail -60 || true
   exit 1
 }
@@ -67,12 +68,15 @@ shot()     { adb exec-out screencap -p > "$OUT/$1.png"; }
 off_if_on() { if ringer 2; then tile; fi; }
 tile()     { adb shell cmd statusbar click-tile $TILE; }
 crash()    { adb shell "kill -9 \$(pidof $PKG)" || true; }
+# 読み取りに失敗したとき、前の画面の結果を使って違う場所を押さないよう、先に消す
+dump_ui() { adb shell "rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml" >/dev/null 2>&1 || true; }
+read_ui() { adb exec-out "cat /data/local/tmp/ui.xml 2>/dev/null" || true; }
 tap() {
   local xy
   for _ in 1 2 3 4 5 6 7 8; do
-    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    dump_ui
     # hide_error_dialogs を入れる前に出たダイアログ (「Wait」) は閉じる
-    xy=$(adb exec-out cat /data/local/tmp/ui.xml | python3 -c '
+    xy=$(read_ui | python3 -c '
 import re, sys
 x = sys.stdin.read()
 for t in ("Wait", sys.argv[1]):
@@ -83,7 +87,7 @@ for t in ("Wait", sys.argv[1]):
         break' "$1")
     # shellcheck disable=SC2086
     if [ -n "$xy" ]; then adb shell input tap ${xy#* }; fi
-    if [[ $xy == target* ]]; then echo "tap: $1"; return; fi
+    if [[ $xy == target* ]]; then echo "tap: $1 (${xy#* })"; return; fi
     sleep 1
   done
   fail "ボタンが見つからない: $1"
@@ -341,8 +345,8 @@ find_tap() {
   local size y last=
   size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
   for _ in $(seq 24); do
-    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-    y=$(adb exec-out cat /data/local/tmp/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
+    dump_ui
+    y=$(read_ui | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
     # 画面の下端に半分隠れているときは、もう少し送る
     if [ -n "$y" ] && ((y < ${size#*x} * 85 / 100)); then
       # まだ動いている間に押すと、止める操作になって空振りする
@@ -376,8 +380,8 @@ part_wireless() {
   find_tap "この Wi-Fi を覚える"
   # 初めてのアクセスポイントでは OS が確認を出す
   sleep 3; shot wireless-confirm
-  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-  if [[ $(adb exec-out cat /data/local/tmp/ui.xml) == *"Always allow on this network"* ]]; then
+  dump_ui
+  if [[ $(read_ui) == *"Always allow on this network"* ]]; then
     tap "Always allow on this network"
     tap "Allow"
   fi
