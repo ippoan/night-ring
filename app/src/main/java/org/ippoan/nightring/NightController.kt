@@ -131,11 +131,12 @@ object NightController {
                 }
                 // 「すべて無音」「アラームのみ」では電話が鳴らない
                 if (blocksCalls(filter)) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                allowAllCalls(nm)
             }
         }
         val muted = ringerMode(ctx) != AudioManager.RINGER_MODE_NORMAL
         guard("ringer") {
-            if (muted) am.ringerMode = AudioManager.RINGER_MODE_NORMAL
+            if (muted) unmuteRinger(am)
             // バイブ中は音量が 0 に見えるので、解除した後に読む
             val volume = am.getStreamVolume(AudioManager.STREAM_RING)
             if (store.savedRingVolume == null) store.savedRingVolume = volume
@@ -146,12 +147,25 @@ object NightController {
         // バイブを解除すると OS がおやすみモードを切ることがあるので、必ずその後に行う
         guard("dnd") {
             if (nm.isNotificationPolicyAccessGranted) {
-                allowAllCalls(nm)
                 // 切られたルールは、いったん止めないと再び有効にならない
                 if (entering || muted) setRule(ctx, nm, store, false)
                 setRule(ctx, nm, store, true)
             }
         }
+    }
+
+    /**
+     * バイブを解除する。ringerMode への代入は、利用者が入れたおやすみモードまで切ってしまうので、
+     * 音量ボタンと同じ経路を使う。効かない端末でだけ代入に頼る (鳴ることを優先)。
+     */
+    private fun unmuteRinger(am: AudioManager) {
+        am.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_ALLOW_RINGER_MODES)
+        if (am.getStreamVolume(AudioManager.STREAM_RING) == 0) am.ringerMode = AudioManager.RINGER_MODE_NORMAL
+    }
+
+    private fun vibrateRinger(am: AudioManager) {
+        am.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_MUTE, AudioManager.FLAG_ALLOW_RINGER_MODES)
+        if (am.getStreamVolume(AudioManager.STREAM_RING) != 0) am.ringerMode = AudioManager.RINGER_MODE_VIBRATE
     }
 
     private fun nightVolume(am: AudioManager, store: Store): Int {
@@ -199,14 +213,16 @@ object NightController {
     private fun restore(ctx: Context, store: Store) {
         guard("restore ringer") {
             val am = ctx.getSystemService(AudioManager::class.java)
-            store.savedRingVolume?.let {
-                am.ringerMode = AudioManager.RINGER_MODE_NORMAL
-                am.setStreamVolume(AudioManager.STREAM_RING, it, 0)
-            }
-            am.ringerMode = when (store.restoreMode) {
+            store.savedRingVolume?.takeIf { it > 0 }?.let { am.setStreamVolume(AudioManager.STREAM_RING, it, 0) }
+            val mode = when (store.restoreMode) {
                 RestoreMode.VIBRATE -> AudioManager.RINGER_MODE_VIBRATE
                 RestoreMode.NORMAL -> AudioManager.RINGER_MODE_NORMAL
                 RestoreMode.PREVIOUS -> store.savedRinger ?: AudioManager.RINGER_MODE_VIBRATE
+            }
+            when (mode) {
+                AudioManager.RINGER_MODE_NORMAL -> if (am.getStreamVolume(AudioManager.STREAM_RING) == 0) unmuteRinger(am)
+                AudioManager.RINGER_MODE_VIBRATE -> vibrateRinger(am)
+                else -> am.ringerMode = mode
             }
         }
         guard("restore dnd") {

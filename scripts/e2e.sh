@@ -185,6 +185,28 @@ part_night() {
   until_ok 15 "おやすみモードが元に戻る" zen 0
 
   until_ok 15 "着信音量が 4 に戻る" volume ring 4
+
+  step "利用者が入れたおやすみモードを残す"
+  adb shell cmd notification set_dnd priority
+  until_ok 15 "おやすみモード ON" zen 1
+  tile
+  until_ok 20 "着信音量が最大" volume ring 7
+  until_ok 15 "着信音あり" ringer 2
+  sleep 3
+  until_ok 5 "おやすみモードは ON のまま" zen 1
+  call
+  until_ok 10 "着信音が鳴る" has "dumpsys audio | grep USAGE_NOTIFICATION_RINGTONE" "state:started"
+  hangup
+  until_ok 20 "警報" siren
+  adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
+  until_ok 15 "警報音が止まる" silent
+  tile
+  until_ok 20 "バイブへ戻る" ringer 1
+  until_ok 15 "着信音量が 4 に戻る" volume ring 4
+  sleep 3
+  until_ok 5 "おやすみモードは ON のまま" zen 1
+  adb shell cmd notification set_dnd off
+  until_ok 15 "おやすみモード OFF" zen 0
 }
 
 part_alarm() {

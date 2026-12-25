@@ -40,6 +40,16 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         NightController.sync(this, direct = true)
@@ -244,7 +254,7 @@ class MainActivity : Activity() {
             status.text = "確認しています…"
             Updater.run(this) { runOnUiThread { if (!isDestroyed) render() } }
         }
-        root.text("夜間モード中・警報中・夜間の開始 30 分前からは入れません。", 13f)
+        root.text("6 時間ごとに確認し、新しい版があると通知します。通知をタップすると入ります (自動で入る端末もあります)。夜間モード中・警報中・夜間の開始 30 分前からは入れません。", 13f)
     }
 
     // --- 操作 ---
@@ -321,8 +331,10 @@ class MainActivity : Activity() {
                 }.show()
         }
 
-    private companion object {
-        val GREEN = Color.rgb(46, 125, 50)
-        val RED = Color.rgb(211, 47, 47)
+    companion object {
+        var visible = false
+            private set
+        private val GREEN = Color.rgb(46, 125, 50)
+        private val RED = Color.rgb(211, 47, 47)
     }
 }

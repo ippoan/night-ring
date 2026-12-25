@@ -55,7 +55,8 @@ class UpdateJob : JobService() {
 
 /**
  * GitHub Pages の version.json を見て、新しければ APK を入れる (ippoan/chip-remote の Updater が元)。
- * Android 12 以降は自分自身の更新なら確認画面なしで入る。入らない端末では通知のタップで入れる。
+ * 確認画面なしで入るかは OS が決める。Android 17 は targetSdk 35 以上が条件だが、上げると
+ * おやすみモードの方針を端末全体に効かせられず、電話が鳴る保証がなくなるので上げない。通知のタップで入れる。
  */
 object Updater {
     private val running = AtomicBoolean(false)
@@ -180,8 +181,13 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (MainActivity.visible) {
+                    context.startActivity(confirm)
+                    return
+                }
                 val pi = PendingIntent.getActivity(
-                    context, 1, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    context, 1, confirm,
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 Notifications.update(context, "タップして新しい版を入れてください", pi)
