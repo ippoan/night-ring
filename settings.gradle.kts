@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "night-ring"
-include(":app")
+include(":app", ":dial", ":dialer")

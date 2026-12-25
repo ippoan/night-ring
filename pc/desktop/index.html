@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>着信履歴から発信</title>
+<meta name="claude:search" content="Android の携帯の着信履歴を PC で見て、押した番号へ別の携帯から発信するデスクトップアプリ。ワイヤレスデバッグの携帯を探して adb でつなぎ、初回のペア設定もできる。緑の帯の下に履歴の一覧が並ぶ。電話の発信、adb 接続の道具。">
+<meta name="viewport" content="width=device-width">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1512);--ink:light-dark(#10201a,#e8f1ec);--soft:light-dark(#5a6b63,#9db0a7);--line:light-dark(#dfe6e2,#26332d);--go:light-dark(#00704a,#37b581);--goink:light-dark(#fff,#06140e);--ng:light-dark(#c22f1d,#ff8f7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Yu Gothic UI","Hiragino Sans",system-ui,sans-serif;overflow-x:clip}
+header{background:#00463c;color:#fff;padding:20px max(16px,4vw)}
+header div{max-width:760px;margin:auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:26px;line-height:1.2;margin:0}
+header p{margin:4px 0 0;color:#cfe6dc}
+main{max-width:760px;margin:auto;padding:16px max(16px,4vw) 48px}
+button,input,select{font:inherit;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+button.go{background:var(--go);color:var(--goink);border-color:transparent;font-weight:700}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+ul{list-style:none;margin:0;padding:0}
+#calls>li{border-bottom:1px solid var(--line)}
+#calls .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;width:100%;text-align:left;border:0;border-radius:0;padding:12px 4px;background:none}
+#calls .row:hover:enabled{background:color-mix(in srgb,var(--go) 10%,transparent)}
+.row b{font-size:18px;overflow-wrap:anywhere}.row span{color:var(--soft);font-size:14px;align-self:center}
+.ng{color:var(--ng)}
+.ask{display:flex;flex-wrap:wrap;gap:8px;padding:0 4px 14px}.ask .go{flex:1 1 220px}
+#result{padding:12px 16px;border-radius:8px;border:1px solid var(--line);margin:0 0 12px;font-weight:700}
+.sub{color:var(--soft);font-size:14px}
+#qr-box{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin-top:12px}h2{font-size:18px;margin:20px 0 4px}
+details{margin-top:28px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+form{display:flex;flex-wrap:wrap;gap:8px}#code{width:9em;letter-spacing:.15em}
+</style>
+</head>
+<body>
+<header><div>
+  <section><h1>着信履歴から発信</h1><p id="status" role="status">準備しています…</p></section>
+  <button id="connect" hidden>つなぐ</button>
+</div></header>
+<main>
+  <p id="intro" hidden></p>
+  <p id="result" role="status" hidden></p>
+  <div id="problems"></div>
+  <section id="install" hidden>
+    <p>この PC に adb がありません。Google の公式から platform-tools (約 8 MB) を入れます。</p>
+    <p class="sub"><a href="https://developer.android.com/tools/releases/platform-tools">利用規約と配布元</a>に同意したうえで押してください。</p>
+    <button id="install-adb" class="go">adb を入れる</button>
+  </section>
+  <label id="phones" hidden>履歴を読む携帯 <select id="phone"></select></label>
+  <p id="dialer" class="sub"></p>
+  <ul id="calls"></ul>
+  <details id="pair" hidden>
+    <summary>初めての携帯をペア設定する</summary>
+    <p>携帯の「開発者向けオプション」→「ワイヤレス デバッグ」を開き、どちらかの方法で。1 台につき 1 回だけです。</p>
+    <h2>QR コードで</h2>
+    <p>携帯で「QR コードによるデバイスのペア設定」を開いて読み取ります。</p>
+    <button id="qr-button">QR コードを出す</button>
+    <div id="qr-box" hidden><canvas id="qr" role="img" aria-label="ペア設定の QR コード"></canvas><button id="qr-cancel">やめる</button></div>
+    <h2>6 桁のコードで</h2>
+    <p>携帯で「専用コードによるデバイスのペア設定」を開き、画面を開いたまま入れます。</p>
+    <form id="pair-form">
+      <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" placeholder="123456" aria-label="ペア設定コード" required>
+      <button id="pair-button">ペア設定</button>
+    </form>
+  </details>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -13,7 +13,7 @@ on:
       part:
         description: 回す試験
         type: choice
-        options: [all, night, alarm, boot, wireless]
+        options: [all, night, alarm, boot, wireless, dial]
         default: night
       times:
         description: くり返す回数
@@ -37,11 +37,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+      - run: ./gradlew testDebugUnitTest :dial:test lintDebug assembleDebug
+      - run: mkdir apk && cp app/build/outputs/apk/debug/app-debug.apk dialer/build/outputs/apk/debug/dialer-debug.apk apk/
       - uses: actions/upload-artifact@v4
         with:
           name: debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: apk
           if-no-files-found: error
 
   # 端末に自動で入るアプリなので、実際の Android で着信を受けさせてから公開する
@@ -52,9 +53,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['30', '34', '36', '37.0']
-        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["night","alarm","boot","wireless"]' || format('["{0}"]', inputs.part)) }}
+        api: ['28', '30', '34', '36', '37.0']
+        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["night","alarm","boot","wireless","dial"]' || format('["{0}"]', inputs.part)) }}
         round: ${{ fromJSON(inputs.times == '5' && '[1,2,3,4,5]' || inputs.times == '3' && '[1,2,3]' || inputs.times == '2' && '[1,2]' || '[1]') }}
+        # Android 9 に入るのは発信係だけ
+        exclude:
+          - { api: '28', part: night }
+          - { api: '28', part: alarm }
+          - { api: '28', part: boot }
+          - { api: '28', part: wireless }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -72,7 +79,7 @@ jobs:
           profile: pixel_5
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: scripts/e2e.sh app-debug.apk ${{ matrix.part }}
+          script: scripts/e2e.sh app-debug.apk ${{ matrix.part }} dialer-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -95,12 +102,13 @@ jobs:
         run: |
           set -euo pipefail
           last=$(git tag --list 'v*' --sort=-v:refname | head -1)
-          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- app/src/main app/build.gradle.kts build.gradle.kts settings.gradle.kts gradle gradle.properties; then
-            echo "::notice::$last からアプリは変わっていないので公開しない"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
+          changed() { [ -z "$last" ] || ! git diff --quiet "$last" HEAD -- "$@" dial/src/main dial/build.gradle.kts build.gradle.kts settings.gradle.kts gradle gradle.properties; }
+          app=false; any=false
+          if changed app/src/main app/build.gradle.kts; then app=true; any=true; fi
+          if changed dialer/src/main dialer/build.gradle.kts; then any=true; fi
+          $any || echo "::notice::$last からアプリは変わっていないので公開しない"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "changed=$any" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         if: steps.app.outputs.changed == 'true'
         with: { distribution: temurin, java-version: 17 }
@@ -119,7 +127,10 @@ jobs:
           rm "$RUNNER_TEMP/release.jks"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/night-ring.apk
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs dist/night-ring.apk
+          cp dialer/build/outputs/apk/release/dialer-release.apk dist/night-dialer.apk
+          for apk in dist/*.apk; do
+            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk"
+          done
           sha=$(sha256sum dist/night-ring.apk | cut -d' ' -f1)
           jq -e --arg sha "$sha" --arg apk "https://ippoan.github.io/night-ring/night-ring.apk" '
             .elements[0] | {versionCode, versionName, apk: $apk, sha256: $sha} | select(.versionCode > 0)
@@ -130,12 +141,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$(jq -r .versionName dist/version.json)" dist/night-ring.apk \
+          gh release create "v$(jq -r .versionName dist/version.json)" dist/night-ring.apk dist/night-dialer.apk \
             --target "$GITHUB_SHA" --generate-notes \
-            --notes "スマホからは https://ippoan.github.io/night-ring/night-ring.apk でも入ります。sha256: $(jq -r .sha256 dist/version.json)"
+            --notes "スマホからは https://ippoan.github.io/night-ring/night-ring.apk でも入ります (発信係は night-dialer.apk)。night-ring.apk の sha256: $(jq -r .sha256 dist/version.json)"
       # アプリの自動更新は Pages の version.json を見る (Release の asset はリダイレクトで DL が止まることがある)
+      # version.json は夜間着信が変わったときだけ替える。発信係だけの変更で更新の通知を出さない
       - name: Publish to GitHub Pages
         if: steps.app.outputs.changed == 'true'
+        env:
+          APP_CHANGED: ${{ steps.app.outputs.app }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -147,9 +161,10 @@ jobs:
             git -C "$RUNNER_TEMP/pages" checkout --orphan gh-pages
             git -C "$RUNNER_TEMP/pages" rm -rfq .
           fi
-          cp dist/night-ring.apk dist/version.json "$RUNNER_TEMP/pages/"
+          cp dist/night-dialer.apk "$RUNNER_TEMP/pages/"
+          if [ "$APP_CHANGED" = true ]; then cp dist/night-ring.apk dist/version.json "$RUNNER_TEMP/pages/"; fi
           cd "$RUNNER_TEMP/pages"
           touch .nojekyll
-          git add night-ring.apk version.json .nojekyll
+          git add .
           git commit -m "release: ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})"
           git push origin HEAD:gh-pages

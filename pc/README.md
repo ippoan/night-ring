@@ -14,7 +14,16 @@ Chrome 拡張のアイコンを押すと、ワイヤレスデバッグが ON の
 
 PC に adb が無ければ、小窓のボタンで Google の公式から入れられる。既に Android Studio などの adb があれば、それを使う。
 
-## 着信履歴から発信する
+## 発信係に頼む (Artifact のアプリ)
+
+Pixel の着信履歴から番号を押すと、発信係の携帯が発信する。Chrome 拡張とは別の、Claude の Artifact として配るアプリ (`desktop/`)。
+
+- <https://claude.ai/artifact/Phmgu2e8TR8bRupjXG9vb9> を Windows の Claude デスクトップアプリで開き、「アプリとして入れる」を押す (持ち主だけが開ける)
+- PC につなぐのは Pixel だけ。発信係の登録は、Pixel の夜間着信アプリで済ませておく
+- PC は adb で Pixel の夜間着信アプリ (`DialReceiver`) に頼み、アプリが発信係に頼む。登録コードは PC に置かない
+- 直したら、`desktop/` の 4 ファイルと `extension/view.js` を同じ Artifact に出し直す
+
+## 着信履歴から発信する (2 台とも PC につなぐ)
 
 2 台つなぐと、小窓に「着信履歴から発信」が出る。一方の着信履歴を読み、番号を押して確認すると、もう一方の携帯がそのまま発信する。
 
@@ -28,6 +37,7 @@ PC に adb が無ければ、小窓のボタンで Google の公式から入れ�
 | 場所 | 役割 |
 |---|---|
 | `extension/` | 小窓。依頼 1 件ごとに host を起こす |
+| `desktop/` | Artifact のアプリ。`adb.js` が adb を呼び、画面の整形は `extension/view.js` を使う |
 | `host/` | native messaging の `adb-connect-host` (Rust)。`protocol.rs` が検査と読み取り (テストの対象)、`adb.rs` が adb を呼ぶ |
 | `installer/` | per-user の MSI。`%LOCALAPPDATA%\adb-connect` に入る |
 
