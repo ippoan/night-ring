@@ -5,13 +5,27 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
 class WirelessTileService : TileService() {
-    override fun onStartListening() = render()
+    private var unobserve: (() -> Unit)? = null
+
+    override fun onStartListening() {
+        unobserve?.invoke()
+        unobserve = WirelessController.observe(this, ::render)
+        render()
+    }
+
+    override fun onStopListening() {
+        unobserve?.invoke()
+        unobserve = null
+    }
+
+    override fun onDestroy() {
+        onStopListening()
+        super.onDestroy()
+    }
 
     override fun onClick() {
         // ロックしたままの他人に、デバッグを入れさせない
@@ -22,8 +36,6 @@ class WirelessTileService : TileService() {
         if (!WirelessController.supported || !WirelessController.granted(this)) return openApp()
         WirelessController.setManual(this, !WirelessController.isOn(this))
         render()
-        // 知らないアクセスポイントでは OS が確認を出し、いったん OFF に戻す
-        Handler(Looper.getMainLooper()).postDelayed({ render() }, 1_000)
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")

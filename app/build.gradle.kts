@@ -49,6 +49,8 @@ android {
 
 dependencies {
     implementation(project(":dial"))
+    // 発信係の QR を読む。カメラの画面は Google Play 開発者サービスが出すので、カメラの許可は要らない
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation("junit:junit:4.13.2")
     // android.jar の org.json はスタブなので、JVM テストでは本物を使う
     testImplementation("org.json:json:20240303")

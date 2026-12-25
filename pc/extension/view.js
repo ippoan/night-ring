@@ -3,7 +3,7 @@
 const STATES = {
   device: { text: 'つながっています', ok: true },
   unauthorized: { text: '携帯の画面で許可してください', ok: false },
-  offline: { text: '応答がありません', ok: false },
+  offline: { text: 'PC から呼んでも応答しません。携帯のワイヤレス デバッグを入れ直してください', ok: false },
 }
 
 export function viewOf(reply) {

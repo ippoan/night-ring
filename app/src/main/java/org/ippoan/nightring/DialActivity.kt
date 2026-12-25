@@ -19,6 +19,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanner
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.ippoan.nightdial.Dial
 import org.ippoan.nightring.core.CallRow
 import org.ippoan.nightring.core.LoggedCall
@@ -58,10 +64,12 @@ class DialActivity : Activity() {
     // --- 登録 ---
 
     private fun register(root: LinearLayout) {
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
         root.text("発信する携帯を登録", 22f, bold = true)
-        root.text("発信する携帯に「発信係」アプリを入れ、出ている登録コードを入れてください。2 台を同じ Wi-Fi につないでおきます。")
+        root.text("発信する携帯に「発信係」アプリを入れ、出ている QR を読み取ってください。2 台を同じ Wi-Fi につないでおきます。")
         root.text(APK_URL, 13f).setTextIsSelectable(true)
+        root.button("QR を読み取る") { scan() }
+        root.text("読めないときは、QR の下の 16 文字を入れます。", 13f)
         val input = EditText(this).apply {
             hint = "XXXX-XXXX-XXXX-XXXX"
             typeface = Typeface.MONOSPACE
@@ -73,6 +81,30 @@ class DialActivity : Activity() {
         root.addView(input)
         root.button("登録する") { submit(input.text.toString()) }
         input.requestFocus()
+    }
+
+    /** 読み取りの部品は Google Play 開発者サービスが後から入れるので、初めてのときは入るのを待ってから開く。 */
+    private fun scan() {
+        val scanner = GmsBarcodeScanning.getClient(
+            this, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
+        )
+        val modules = ModuleInstall.getClient(this)
+        modules.areModulesAvailable(scanner).addOnCompleteListener(this) { task ->
+            // 確かめられないだけなら、部品はあるかもしれない
+            if (!task.isSuccessful || task.result.areModulesAvailable()) return@addOnCompleteListener startScan(scanner)
+            modules.installModules(ModuleInstallRequest.newBuilder().addApi(scanner).build())
+            message("カメラの部品を準備しています。1 分ほど待って、もう一度「QR を読み取る」を押してください")
+        }
+    }
+
+    private fun startScan(scanner: GmsBarcodeScanner) {
+        scanner.startScan().addOnSuccessListener(this) {
+            val code = Dial.codeFromQr(it.rawValue) ?: return@addOnSuccessListener message("発信係の QR ではありません")
+            submit(code)
+        }.addOnFailureListener(this) {
+            Log.w(TAG, "scan", it)
+            message("カメラを開けませんでした。もう一度押すか、16 文字の登録コードを入れてください")
+        }
     }
 
     private fun submit(typed: String) {
@@ -167,6 +199,7 @@ class DialActivity : Activity() {
     }
 
     private fun message(s: String) {
+        if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this).setMessage(s).setPositiveButton("閉じる", null).show()
     }
 

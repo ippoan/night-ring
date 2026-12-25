@@ -43,4 +43,7 @@ android {
     lint { disable += setOf("OldTargetApi", "ExpiredTargetSdkVersion", "BatteryLife", "HardcodedText", "SetTextI18n") }
 }
 
-dependencies { implementation(project(":dial")) }
+dependencies {
+    implementation(project(":dial"))
+    implementation("com.google.zxing:core:3.5.3")
+}

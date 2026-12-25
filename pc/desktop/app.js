@@ -88,10 +88,12 @@ async function load(phone) {
     dialer = await adb.dialer(phone.serial)
     $('dialer').textContent = dialer
       ? `押した番号へ「${dialer}」が発信します。`
-      : '発信する携帯が未登録です。携帯の夜間着信アプリの「着信履歴から発信」で登録してください。'
+      : `まだ発信できません。発信する携帯 (発信係) が ${phone.name} に登録されていません。${phone.name} の夜間着信アプリで「着信履歴から発信」→「QR を読み取る」を押し、発信係の画面の QR を読んでください。`
+    $('dialer').className = dialer ? 'sub' : 'ng'
     if (!dialer) $('apps').open = true
   } catch (e) {
     $('dialer').textContent = e.message
+    $('dialer').className = 'ng'
     $('apps').open = true
   }
   const rows = rowsOf(await adb.calls(phone.serial), Date.now())

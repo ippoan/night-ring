@@ -31,6 +31,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var scroll: ScrollView
+    private var unobserve: (() -> Unit)? = null
     private var changedAt = -NightController.SETTLE_MS
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,10 +44,13 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         visible = true
+        unobserve = WirelessController.observe(this, ::render)
     }
 
     override fun onStop() {
         visible = false
+        unobserve?.invoke()
+        unobserve = null
         super.onStop()
     }
 
@@ -188,7 +192,6 @@ class MainActivity : Activity() {
         root.text(if (on) "ON" else "OFF", 20f, bold = true)
         root.button(if (on) "ワイヤレスデバッグを切る" else "ワイヤレスデバッグを入れる") {
             WirelessController.setManual(this, !on)
-            scroll.postDelayed({ if (!isDestroyed) render() }, 1_000)
         }
         addTileButton(root, WirelessTileService::class.java, R.string.wireless_tile_label, R.drawable.ic_wireless_debug)
 
@@ -222,7 +225,6 @@ class MainActivity : Activity() {
     private fun applyWireless() {
         WirelessController.start(this, forget = true)
         render()
-        scroll.postDelayed({ if (!isDestroyed) render() }, 1_000)
     }
 
     /** Wi-Fi の名前を裏で読むのに足りないものと、その直し方。 */

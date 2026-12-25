@@ -62,6 +62,19 @@ test('adb が自分でつないだ携帯も待つ', async () => {
   assert.deepEqual([r.devices.length, r.devices[0].id, r.problems.length], [1, 'S1', 0])
 })
 
+test('残った古い接続は切り、つなぎ直す', async () => {
+  const state = { '192.168.0.5:4000': 'offline', 'adb-A (2)._adb-tls-connect._tcp': 'offline', USB1: 'offline' }
+  const adb = new Adb(async (_, args) => {
+    if (args[0] === 'mdns') return 'adb-A _adb-tls-connect._tcp 192.168.0.5:4000'
+    if (args[0] === 'devices') return Object.entries(state).map(([s, v]) => `${s} ${v} model:Pixel_7a`).join('\n')
+    if (args[0] === 'disconnect') delete state[args[1]]
+    if (args[0] === 'connect') { state[args[1]] ??= 'device'; return `already connected to ${args[1]}` }
+    return args.includes('getprop') ? 'S1\n' : ''
+  }, 'adb')
+  const r = await adb.connect()
+  assert.deepEqual(r.devices.map((d) => [d.serial, d.state]), [['USB1', 'offline'], ['192.168.0.5:4000', 'device']])
+})
+
 test('QR を読んだ携帯だけとペア設定する', async () => {
   const qr = pairingQr()
   assert.match(qr.text, /^WIFI:T:ADB;S:studio-\w{10};P:\w{12};;$/)

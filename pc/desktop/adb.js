@@ -122,10 +122,14 @@ export class Adb {
     }
     if (!found.length && !(await ready()) && this.own.length) problems.push(`この PC のアドレス: ${this.own.join('、')}`)
     let devices = await this.devices()
-    // ポートは ON にするたびに変わり、前のポートの接続が offline で残る
-    const stale = devices.filter((d) => d.state === 'offline' && d.serial.includes(':') && !found.some((s) => s.address === d.serial))
+    // 携帯が Wi-Fi を離れたりポートが変わったりすると、前の接続が offline で残る。
+    // 残ったままだと、つなぎ直しも「already connected」で済まされる。一度切ってからつなぐ
+    const stale = devices.filter((d) => d.state === 'offline' && /:\d+$|\._adb-tls-connect\._tcp\.?$/.test(d.serial))
     for (const d of stale) await this.call(['disconnect', d.serial], 5_000)
-    if (stale.length) devices = await this.devices()
+    if (stale.length) {
+      for (const s of found) await this.call(['connect', s.address], 12_000)
+      devices = await this.devices()
+    }
     return { type: 'devices', adb: this.path, devices, found: found.length, problems }
   }
 

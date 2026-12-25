@@ -3,8 +3,11 @@ package org.ippoan.nightring
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import org.ippoan.nightring.core.WirelessAction
@@ -31,6 +34,18 @@ object WirelessController {
         ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
     fun isOn(ctx: Context) = Settings.Global.getInt(ctx.contentResolver, SETTING, 0) == 1
+
+    /**
+     * 設定の画面・OS の確認・自動切替など、どこで変わっても知らせる。
+     * @return 見るのをやめる操作
+     */
+    fun observe(ctx: Context, onChange: () -> Unit): () -> Unit {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = onChange()
+        }
+        ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false, observer)
+        return { ctx.contentResolver.unregisterContentObserver(observer) }
+    }
 
     /**
      * 手動の切り替え。次に Wi-Fi か時間帯が変わるまで保つ。
