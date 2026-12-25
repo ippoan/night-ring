@@ -224,6 +224,8 @@ part_night() {
   adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
   tile
   until_ok 20 "バイブへ戻る" ringer 1
+  sleep 3
+  until_ok 5 "おやすみモードを手動 ON で固定しない" zen 0
 }
 
 part_alarm() {
@@ -315,13 +317,17 @@ watching() { has "dumpsys activity services $PKG" "WirelessService"; }
 ssid()    { has "cmd wifi status" "SSID: \"AndroidWifi\""; }
 # 画面に見えるまで下へ送ってから押す
 find_tap() {
-  local size y
+  local size y last=
   size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
-  for _ in $(seq 14); do
+  for _ in $(seq 24); do
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
     y=$(adb exec-out cat /data/local/tmp/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
     # 画面の下端に半分隠れているときは、もう少し送る
-    if [ -n "$y" ] && ((y < ${size#*x} * 85 / 100)); then sleep 2; tap "$1"; return; fi
+    if [ -n "$y" ] && ((y < ${size#*x} * 85 / 100)); then
+      # まだ動いている間に押すと、止める操作になって空振りする
+      if [ "$y" = "$last" ]; then tap "$1"; return; fi
+      last=$y; sleep 1; continue
+    fi
     adb shell input swipe $((${size%x*} / 2)) $((${size#*x} * 6 / 10)) $((${size%x*} / 2)) $((${size#*x} * 4 / 10)) 400
     sleep 1
   done

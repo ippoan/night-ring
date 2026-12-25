@@ -187,9 +187,16 @@ object NightController {
         if (am.getStreamVolume(AudioManager.STREAM_RING) == 0) am.ringerMode = AudioManager.RINGER_MODE_NORMAL
     }
 
-    private fun vibrateRinger(am: AudioManager) {
-        am.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_MUTE, AudioManager.FLAG_ALLOW_RINGER_MODES)
-        if (am.getStreamVolume(AudioManager.STREAM_RING) != 0) am.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+    /**
+     * 利用者が手動で入れたおやすみモードが有効か。時刻などで動くモードは自分の方針を持つので、合わせた結果が
+     * 端末全体の方針とずれる。それを手動とみなして入れ直すと、時刻が過ぎても切れなくなる。
+     */
+    private fun isManualDndOn(nm: NotificationManager): Boolean {
+        if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_PRIORITY) return false
+        if (Build.VERSION.SDK_INT < 30) return true
+        val all = nm.consolidatedNotificationPolicy
+        val global = nm.notificationPolicy
+        return all.priorityCategories == global.priorityCategories && all.priorityCallSenders == global.priorityCallSenders
     }
 
     private fun nightVolume(am: AudioManager, store: Store): Int {
@@ -235,6 +242,16 @@ object NightController {
     }
 
     private fun restore(ctx: Context, store: Store) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val access = nm.isNotificationPolicyAccessGranted
+        var manualDnd = false
+        guard("restore dnd") {
+            if (access) {
+                setRule(ctx, nm, store, false)
+                store.savedPolicy?.let { nm.notificationPolicy = it }
+                manualDnd = isManualDndOn(nm)
+            }
+        }
         guard("restore ringer") {
             val am = ctx.getSystemService(AudioManager::class.java)
             store.savedRingVolume?.takeIf { it > 0 }?.let { am.setStreamVolume(AudioManager.STREAM_RING, it, 0) }
@@ -243,18 +260,16 @@ object NightController {
                 RestoreMode.NORMAL -> AudioManager.RINGER_MODE_NORMAL
                 RestoreMode.PREVIOUS -> store.savedRinger ?: AudioManager.RINGER_MODE_VIBRATE
             }
-            when (mode) {
-                AudioManager.RINGER_MODE_NORMAL -> if (am.getStreamVolume(AudioManager.STREAM_RING) == 0) unmuteRinger(am)
-                AudioManager.RINGER_MODE_VIBRATE -> vibrateRinger(am)
-                else -> am.ringerMode = mode
-            }
+            if (mode != AudioManager.RINGER_MODE_NORMAL) am.ringerMode = mode
+            else if (am.getStreamVolume(AudioManager.STREAM_RING) == 0) unmuteRinger(am)
         }
-        guard("restore dnd") {
-            val nm = ctx.getSystemService(NotificationManager::class.java)
-            if (nm.isNotificationPolicyAccessGranted) {
-                setRule(ctx, nm, store, false)
-                store.savedPolicy?.let { nm.notificationPolicy = it }
-                store.savedFilter?.takeIf { blocksCalls(it) }?.let { nm.setInterruptionFilter(it) }
+        guard("restore filter") {
+            val saved = store.savedFilter
+            if (!access) return@guard
+            if (saved != null && blocksCalls(saved)) nm.setInterruptionFilter(saved)
+            // ringerMode への代入は、利用者が入れたおやすみモードまで切る
+            else if (manualDnd && nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
             }
         }
         store.savedPolicy = null
