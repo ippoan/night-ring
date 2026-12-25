@@ -163,6 +163,11 @@
                 <action android:name="android.app.action.NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- PC から adb で頼む口。DUMP を持つのは adb と OS だけなので、他のアプリからは呼べない -->
+        <receiver
+            android:name=".DialReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <receiver android:name=".TimerReceiver" android:directBootAware="true" android:exported="false" />
         <receiver android:name=".ActionReceiver" android:directBootAware="true" android:exported="false" />
         <receiver android:name=".InstallResultReceiver" android:directBootAware="true" android:exported="false" />

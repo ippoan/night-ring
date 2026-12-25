@@ -66,7 +66,7 @@ PC からは Chrome 拡張のボタンでつなげる ([pc/](pc/README.md))。
 | `AlarmController` / `AlarmService` / `AlarmActivity` | 警報 |
 | `WirelessController` | 覚えた Wi-Fi と時間帯でワイヤレスデバッグを切り替える |
 | `Updater` | 自動更新 |
-| `DialActivity` | 着信履歴を出し、発信係に頼む |
+| `DialActivity` / `DialerLink` | 着信履歴を出し、発信係に頼む。`DialReceiver` は PC から adb で頼む口 |
 | `dial/` | 2 台の間の取り決め (暗号・探し方)。Android に依存しない |
 | `dialer/` | 発信係のアプリ |
 | `scripts/e2e.sh` | エミュレーターに電話をかける通し試験 |

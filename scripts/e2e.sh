@@ -456,6 +456,8 @@ ask() {
 asked() { [[ $(ask "$1" "$2") == *"$3"* ]] || fail "答えが違う (期待: $3): $(cat "$OUT/ask.txt")"; echo "ok: $3"; }
 end_call() { hangup || true; adb shell input keyevent ENDCALL; until_ok 15 "通話が終わる" state 0; }
 
+pc_dial()  { has "am broadcast -n $PKG/.DialReceiver $1" "$2"; }
+
 part_dial() {
   local code
   step "発信係が待ち受ける"
@@ -512,6 +514,13 @@ part_dial() {
   shot dial-confirm
   tap "発信する"
   until_ok 30 "発信中" state 2
+  end_call
+
+  step "PC から adb で頼む"
+  until_ok 20 "発信係の名前を答える" pc_dial "" "result=1, data="
+  until_ok 5 "発信できない番号は断る" pc_dial "--es number '*21*$NUM#'" "result=0, data=.*発信できません"
+  until_ok 1 "発信する" pc_dial "--es number $NUM" "result=1, data=.*発信しました"
+  until_ok 5 "発信中" state 2
   end_call
 }
 
