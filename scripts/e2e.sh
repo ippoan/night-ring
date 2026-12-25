@@ -87,7 +87,15 @@ for t in ("Wait", sys.argv[1]):
   fail "ボタンが見つからない: $1"
 }
 # 端末の時計を今日の UTC の時:分:秒 にする (TIME_SET は OS が送る)
-clock() { adb shell "cmd alarm set-time \$(date -u -d \"\$(date -u +%Y-%m-%d) $1\" +%s)000" >/dev/null; }
+clock() {
+  # 起動直後は、エミュレーターが実際の時刻へ戻すことがある
+  for _ in 1 2 3 4 5; do
+    adb shell "cmd alarm set-time \$(date -u -d \"\$(date -u +%Y-%m-%d) $1\" +%s)000" >/dev/null
+    sleep 1
+    if [[ $(adb shell date -u +%H:%M) == "${1%:*}"* ]]; then return; fi
+  done
+  fail "時計を $1 に合わせられない"
+}
 
 # 起動直後やインストール直後は放送が詰まり、着信の知らせも遅れる。流れるのを待つ
 settle() {
@@ -123,6 +131,7 @@ setup() {
   setvol 4 2
   setvol 2 0 # 着信音量 0 = バイブ
   until_ok 15 "最初はバイブ" ringer 1
+  clock 12:00:00
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
   sleep 2; shot main
   adb shell input keyevent HOME
