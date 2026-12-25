@@ -53,6 +53,8 @@
 | `scripts/e2e.sh` | エミュレーターに電話をかける通し試験 |
 
 `main` に push すると、テスト → エミュレーター (Android 11 / 14 / 16 / 17) → 署名 → Release と GitHub Pages へ公開、の順に進む。
-どこかで失敗した版は公開されない。
+どこかで失敗した版は公開されない。アプリの中身が前の版と同じなら公開しない。
+
+一部だけを何度も回すときは `gh workflow run ci.yml -f part=night -f times=3` (公開はしない)。
 
 署名鍵は repo secret の `RELEASE_KEYSTORE_BASE64` / `RELEASE_KEYSTORE_PASSWORD`。鍵を失うと上書き更新ができず、入れ直しになる。
