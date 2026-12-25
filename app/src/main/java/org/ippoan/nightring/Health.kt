@@ -57,8 +57,8 @@ object Health {
                     "開かない日が続くと権限が消えるため。アプリ情報の「使用していないアプリを管理する」などをオフ",
                     ctx.packageManager.isAutoRevokeWhitelisted, settings = details))
             }
-            add(HealthItem("他のアプリの上に表示", "画面を使っている最中でも全画面で出すため", Settings.canDrawOverlays(ctx),
-                required = false, settings = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)))
+            add(HealthItem("他のアプリの上に表示", "警報の画面を確実に出すため", Settings.canDrawOverlays(ctx),
+                settings = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)))
             add(HealthItem("アプリのインストール", "自動更新のため", ctx.packageManager.canRequestPackageInstalls(),
                 required = false, settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg)))
         }

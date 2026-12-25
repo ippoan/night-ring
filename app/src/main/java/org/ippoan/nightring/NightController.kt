@@ -8,6 +8,8 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.notification.Condition
 import android.service.notification.ZenPolicy
@@ -29,6 +31,8 @@ import java.time.ZoneId
 object NightController {
     private const val CHECK_MS = 15 * 60_000L
     private const val POSTPONE_MS = 60_000L
+    const val SETTLE_MS = 2_000L
+    private val handler = Handler(Looper.getMainLooper())
     private const val VOLUME_PROBLEM = "着信音量を上げられませんでした"
     private val CONDITION: Uri = Uri.parse("condition://org.ippoan.nightring/night")
     private const val CATEGORIES = Policy.PRIORITY_CATEGORY_CALLS or Policy.PRIORITY_CATEGORY_REPEAT_CALLERS or
@@ -72,7 +76,9 @@ object NightController {
             val entering = !store.nightApplied
             applyRinging(ctx, store, entering, reapplyVolume)
             store.nightApplied = true
-            report(ctx, store, entering)
+            // OS への反映に少しかかるので、待ってから実際の値を確かめる
+            val app = ctx.applicationContext
+            handler.postDelayed({ if (isOn(app)) report(app, Store(app), entering) }, SETTLE_MS)
             return
         }
         if (store.nightApplied) {

@@ -18,13 +18,37 @@ class PhoneStateReceiver : BroadcastReceiver() {
             TelephonyManager.EXTRA_STATE_IDLE -> PhoneState.IDLE
             else -> return
         }
-        @Suppress("DEPRECATION") // 代わりの CallScreeningService は常駐ではないが、番号以外の役割まで持つことになる
-        CallHandler.onState(context, state, intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER))
+        @Suppress("DEPRECATION") // 代わりの CallScreeningService は、番号以外の役割まで持つことになる
+        val number = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+        if (CallHandler.live) CallHandler.onLateNumber(context, state, number)
+        else CallHandler.onState(context, state, number)
     }
 }
 
+/**
+ * 着信の状態は 2 経路で届く。
+ * - NightService が動いている間は OS から直接 (live)。遅れも抜けもない
+ * - 動いていなければ Manifest の PHONE_STATE。端末が混むと遅れ、途中の状態が抜けることがある
+ *
+ * live の間に遅れて届いた PHONE_STATE で判定すると、終わった着信をまた不在とみなすので、番号だけ使う。
+ */
 object CallHandler {
     private const val VERIFY_MS = 60_000L
+    private const val LATE_MS = 60_000L
+
+    var live = false
+
+    fun onLateNumber(ctx: Context, state: PhoneState, number: String?) {
+        if (state != PhoneState.RINGING || number.isNullOrBlank()) return
+        val store = Store(ctx)
+        val call = store.call
+        if (call.state == PhoneState.RINGING && call.number == null) store.call = call.copy(number = number)
+        if (store.alarmActive && !store.alarmTest && store.alarmNumber == null &&
+            System.currentTimeMillis() - store.alarmStartedAt < LATE_MS
+        ) {
+            AlarmController.setNumber(ctx, number)
+        }
+    }
 
     fun onState(ctx: Context, state: PhoneState, number: String?) {
         val store = Store(ctx)

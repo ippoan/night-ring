@@ -59,7 +59,7 @@ screen()   { has "dumpsys activity activities | grep -E 'ResumedActivity'" "nigh
 noscreen() { ! screen; }
 alarming() { siren && screen; }
 state()    { has "dumpsys telephony.registry | grep -m1 mCallState" "mCallState=$1"; } # 0=なし 1=着信中 2=通話中
-call()     { adb emu gsm call $NUM >/dev/null; until_ok 15 "着信中" state 1; }
+call()     { adb emu gsm call $NUM >/dev/null; until_ok 15 "着信中" state 1; sleep 3; }
 hangup()   { adb emu gsm cancel $NUM >/dev/null; }
 shot()     { adb exec-out screencap -p > "$OUT/$1.png"; }
 tile()     { adb shell cmd statusbar click-tile $TILE; }
@@ -67,8 +67,8 @@ crash()    { adb shell "kill -9 \$(pidof $PKG)" || true; }
 tap() {
   local xy
   for _ in 1 2 3 4 5; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    xy=$(adb exec-out cat /sdcard/ui.xml | python3 -c '
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    xy=$(adb exec-out cat /data/local/tmp/ui.xml | python3 -c '
 import re, sys
 m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % sys.argv[1], sys.stdin.read())
 if m:
@@ -99,7 +99,8 @@ night_on() {
 
 setup() {
   step "準備"
-  adb root >/dev/null; sleep 2; adb wait-for-device
+  for _ in 1 2 3; do adb root >/dev/null 2>&1 && break; sleep 3; done
+  sleep 2; adb wait-for-device
   adb shell settings put global auto_time 0
   adb shell settings put global auto_time_zone 0
   adb shell cmd alarm set-timezone UTC >/dev/null
@@ -189,7 +190,7 @@ part_alarm() {
   never 7 "止めた後の警報音" siren
 
   step "着信中にプロセスが落ちても不在と分かる"
-  call; sleep 1
+  call
   crash
   hangup
   until_ok 20 "警報音と全画面" alarming

@@ -132,7 +132,7 @@ class AlarmService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        private const val TICK_MS = 20_000L
+        private const val TICK_MS = 3_000L
         private const val BACKUP_MS = 60_000L
         private val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)

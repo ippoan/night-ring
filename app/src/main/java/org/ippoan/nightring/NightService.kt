@@ -12,10 +12,14 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.telephony.PhoneStateListener
+import android.telephony.TelephonyManager
 import android.util.Log
+import org.ippoan.nightring.core.PhoneState
 
 /**
- * 着信モードと音量を変える場所であり、夜間中にバイブへ変えられたらすぐ戻す見張り。着信の検知はしない。
+ * 着信モードと音量を変える場所であり、夜間中にバイブへ変えられたらすぐ戻す見張り。
+ * 動いている間は着信も直接受けるが、これに頼らず、止まっていても Manifest の PHONE_STATE で受ける。
  * これらの変化は Manifest では受けられない。止まっていても 15 分ごとの予約と着信時の確認が補う。
  */
 class NightService : Service() {
@@ -35,6 +39,31 @@ class NightService : Service() {
         if (!handler.hasCallbacks(check)) handler.postDelayed(check, 1_000)
     }
 
+    @Suppress("DEPRECATION") // 後継の TelephonyCallback では番号が分からない
+    private val phoneListener = object : PhoneStateListener() {
+        @Deprecated("TelephonyCallback")
+        override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+            // 登録した直後にも今の状態が届くので、動いていない間の変化に追いつける
+            CallHandler.live = true
+            CallHandler.onState(
+                this@NightService,
+                when (state) {
+                    TelephonyManager.CALL_STATE_RINGING -> PhoneState.RINGING
+                    TelephonyManager.CALL_STATE_OFFHOOK -> PhoneState.OFFHOOK
+                    else -> PhoneState.IDLE
+                },
+                phoneNumber,
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun listenPhone(events: Int) = try {
+        getSystemService(TelephonyManager::class.java).listen(phoneListener, events)
+    } catch (e: SecurityException) { // 電話の権限がない。Manifest の経路も届かないので、点検の警告に出る
+        Log.w(TAG, "phone listener: $e")
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -44,6 +73,8 @@ class NightService : Service() {
             addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_CHANGED)
         }
         contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.MODE_RINGER), false, observer)
+        @Suppress("DEPRECATION")
+        listenPhone(PhoneStateListener.LISTEN_CALL_STATE)
         registerReceiver(receiver, filter) // システムだけが送れるブロードキャスト
     }
 
@@ -60,6 +91,9 @@ class NightService : Service() {
     }
 
     override fun onDestroy() {
+        CallHandler.live = false
+        @Suppress("DEPRECATION")
+        listenPhone(PhoneStateListener.LISTEN_NONE)
         handler.removeCallbacks(check)
         contentResolver.unregisterContentObserver(observer)
         unregisterReceiver(receiver)

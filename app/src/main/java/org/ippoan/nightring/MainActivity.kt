@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -23,6 +24,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var scroll: ScrollView
+    private var changedAt = -NightController.SETTLE_MS
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,7 +70,10 @@ class MainActivity : Activity() {
         if (s.auto) root.text(if (on) "次の ${hm(s.endMinute)} に切れます" else "次は ${hm(s.startMinute)} に始まります")
         root.button(if (on) "今すぐ OFF にする" else "今すぐ ON にする") {
             NightController.setManual(this, !on, direct = true)
+            changedAt = SystemClock.elapsedRealtime()
             render()
+            // 反映された後の点検結果を出す
+            scroll.postDelayed({ if (!isDestroyed) render() }, NightController.SETTLE_MS + 100)
         }
     }
 
@@ -80,7 +85,8 @@ class MainActivity : Activity() {
             if (ng == 0) "必要な設定はすべて済んでいます" else "あと $ng 件、設定が必要です",
             color = if (ng == 0) GREEN else RED, bold = true,
         )
-        if (NightController.isOn(this)) Health.ringProblems(this).forEach { root.text("× $it", color = RED) }
+        val settled = SystemClock.elapsedRealtime() - changedAt >= NightController.SETTLE_MS
+        if (settled && NightController.isOn(this)) Health.ringProblems(this).forEach { root.text("× $it", color = RED) }
         for (item in items) {
             val mark = if (item.ok) "✓" else if (item.required) "×" else "－"
             val color = if (item.ok) GREEN else if (item.required) RED else null

@@ -118,7 +118,8 @@ object Notifications {
         return alarmActions(ctx, b, store).build()
     }
 
-    private var alarmHasSound = false
+    var alarmHasSound = false
+        private set
 
     /** 全画面通知。withSound なら通知そのものがサイレンを鳴らし続ける (警報を開始できなかったとき)。 */
     fun alarmScreen(ctx: Context, withSound: Boolean) {
