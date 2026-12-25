@@ -89,8 +89,10 @@ async function load(phone) {
     $('dialer').textContent = dialer
       ? `押した番号へ「${dialer}」が発信します。`
       : '発信する携帯が未登録です。携帯の夜間着信アプリの「着信履歴から発信」で登録してください。'
+    if (!dialer) $('apps').open = true
   } catch (e) {
     $('dialer').textContent = e.message
+    $('apps').open = true
   }
   const rows = rowsOf(await adb.calls(phone.serial), Date.now())
   $('status').textContent = rows.length ? `${phone.name} の着信履歴` : `${phone.name} に着信履歴はありません`
@@ -144,14 +146,18 @@ $('pair-form').addEventListener('submit', async (e) => {
   if (paired) { $('pair').open = false; connect() }
 })
 
+for (const li of document.querySelectorAll('#apps li')) {
+  if (globalThis.qrcode) drawQr(li.querySelector('canvas'), li.querySelector('a').href, 180)
+  else li.querySelector('canvas').hidden = true
+}
+
 /** 携帯に読ませる QR。黒地の画面でも読めるよう、白い余白ごと描く。 */
-function drawQr(text) {
+function drawQr(c, text, width) {
   const qr = globalThis.qrcode(0, 'M')
   qr.addData(text)
   qr.make()
   const n = qr.getModuleCount() + 8
-  const c = $('qr')
-  const size = Math.floor(280 / n)
+  const size = Math.floor(width / n)
   c.width = c.height = n * size
   const g = c.getContext('2d')
   g.fillStyle = '#fff'
@@ -170,7 +176,7 @@ $('qr-button').addEventListener('click', async () => {
     const secret = pairingQr()
     let stop = false
     cancelQr = () => { stop = true; $('qr-box').hidden = true }
-    drawQr(secret.text)
+    drawQr($('qr'), secret.text, 280)
     $('qr-box').hidden = false
     $('qr-cancel').disabled = false
     $('qr-box').scrollIntoView({ block: 'nearest' })

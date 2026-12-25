@@ -31,6 +31,7 @@ ul{list-style:none;margin:0;padding:0}
 #result{padding:12px 16px;border-radius:8px;border:1px solid var(--line);margin:0 0 12px;font-weight:700}
 .sub{color:var(--soft);font-size:14px}
 #qr-box{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin-top:12px}h2{font-size:18px;margin:20px 0 4px}
+a{color:var(--go)}#apps li{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin:16px 0}#apps li p{flex:1 1 260px;margin:0}
 details{margin-top:28px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 form{display:flex;flex-wrap:wrap;gap:8px}#code{width:9em;letter-spacing:.15em}
 </style>
@@ -52,6 +53,14 @@ form{display:flex;flex-wrap:wrap;gap:8px}#code{width:9em;letter-spacing:.15em}
   <label id="phones" hidden>履歴を読む携帯 <select id="phone"></select></label>
   <p id="dialer" class="sub"></p>
   <ul id="calls"></ul>
+  <details id="apps">
+    <summary>携帯に入れるアプリ</summary>
+    <p>携帯のカメラで QR を読むか、携帯でリンクを開きます。</p>
+    <ul>
+      <li><canvas role="img" aria-label="発信係の QR コード"></canvas><p><b>発信係</b><br>発信する携帯に入れます (Android 8 以上)。出てくる登録コードを、夜間着信の「着信履歴から発信」に入れます。<br><a href="https://ippoan.github.io/night-ring/night-dialer.apk">night-dialer.apk</a></p></li>
+      <li><canvas role="img" aria-label="夜間着信の QR コード"></canvas><p><b>夜間着信</b><br>着信履歴を読む携帯に入れます (Android 10 以上)。入っていれば、アプリの「更新」→「今すぐ確認」で新しくなります。<br><a href="https://ippoan.github.io/night-ring/night-ring.apk">night-ring.apk</a></p></li>
+    </ul>
+  </details>
   <details id="pair" hidden>
     <summary>初めての携帯をペア設定する</summary>
     <p>携帯の「開発者向けオプション」→「ワイヤレス デバッグ」を開き、どちらかの方法で。1 台につき 1 回だけです。</p>
