@@ -148,6 +148,41 @@ $('pair-form').addEventListener('submit', async (e) => {
   if (paired) { $('pair').open = false; connect() }
 })
 
+async function storage() {
+  const [db, assets] = await Promise.all([claude.use('db'), claude.use('assets')])
+  if (!db || !assets) throw new Error('保存場所を使えません。Claude デスクトップアプリにサインインしているか確かめてください')
+  return { db, assets }
+}
+$('report-send').addEventListener('click', () =>
+  work('状態を集めています…', async () => {
+    result('')
+    if (!adb) throw new Error('先に「つなぐ」を押してください')
+    const status = $('status').textContent
+    const { db, assets } = await storage()
+    const phone = phones.find((p) => p.id === $('phone').value)
+    const at = new Date().toISOString()
+    const doc = { at, shown: $('problems').textContent.slice(0, 2000), text: await adb.report(phone?.serial), screen: null, screenError: null }
+    if (phone && $('report-screen').checked) {
+      try { doc.screen = (await assets.upload(await adb.screen(phone.serial))).id } catch (e) { doc.screenError = e.message }
+    }
+    await db.doc(`reports/${at.replace(/\W/g, '')}`).set(doc)
+    $('status').textContent = status
+    result(`状態を送りました${doc.screen ? ' (画面の写しつき)' : ''}。Claude に「送った」と伝えてください。${doc.screenError ?? ''}`, true)
+  }))
+$('report-clear').addEventListener('click', () =>
+  work('消しています…', async () => {
+    result('')
+    const { db, assets } = await storage()
+    const { docs } = await db.collection('reports').get()
+    for (const d of docs) {
+      const { screen } = d.data()
+      if (screen) await assets.delete(screen)
+      await db.doc(`reports/${d.id}`).delete()
+    }
+    $('status').textContent = '「もう一度つなぐ」を押してください'
+    result(`${docs.length} 件を消しました`, true)
+  }))
+
 for (const li of document.querySelectorAll('#apps li')) {
   if (globalThis.qrcode) drawQr(li.querySelector('canvas'), li.querySelector('a').href, 180)
   else li.querySelector('canvas').hidden = true

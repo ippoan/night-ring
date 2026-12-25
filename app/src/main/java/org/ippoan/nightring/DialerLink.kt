@@ -12,6 +12,7 @@ import org.ippoan.nightdial.Dial
 import org.ippoan.nightdial.DialClient
 import java.io.IOException
 import java.net.Inet4Address
+import java.net.InetAddress
 
 /** 同じ Wi-Fi にいる発信係の登録と、発信の頼み。通信するので、画面のスレッドでは呼ばない。 */
 object DialerLink {
@@ -44,17 +45,17 @@ object DialerLink {
 
     fun pretty(number: String): String = PhoneNumberUtils.formatNumber(number, "JP") ?: number
 
-    private class Wifi(val network: Network, val address: Inet4Address)
+    class Wifi(val network: Network, val address: Inet4Address, val all: List<InetAddress>)
 
     /** Tailscale などの VPN や携帯回線ではなく、Wi-Fi そのもの。 */
-    private fun wifi(ctx: Context): Wifi? {
+    fun wifi(ctx: Context): Wifi? {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         @Suppress("DEPRECATION")
         for (n in cm.allNetworks) {
             val c = cm.getNetworkCapabilities(n) ?: continue
             if (!c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue
-            val address = cm.getLinkProperties(n)?.linkAddresses?.firstNotNullOfOrNull { it.address as? Inet4Address } ?: continue
-            return Wifi(n, address)
+            val all = cm.getLinkProperties(n)?.linkAddresses?.map { it.address } ?: continue
+            return Wifi(n, all.firstNotNullOfOrNull { it as? Inet4Address } ?: continue, all)
         }
         return null
     }

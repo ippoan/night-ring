@@ -50,7 +50,7 @@ class WirelessTileService : TileService() {
         val tile = qsTile ?: return
         val on = WirelessController.isOn(this)
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = if (!WirelessController.granted(this)) "許可が必要" else if (on) "ON" else "OFF"
+        tile.subtitle = if (!WirelessController.granted(this)) "許可が必要" else if (on && WirelessProbe.dead) "止まっています" else if (on) "ON" else "OFF"
         tile.updateTile()
     }
 

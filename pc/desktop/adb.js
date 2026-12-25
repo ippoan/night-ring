@@ -169,6 +169,35 @@ export class Adb {
     return parseCalls(out)
   }
 
+  /** 不具合を見るための情報。着信履歴は含めない。携帯につながらなくても、PC の側だけで答える。 */
+  async report(serial) {
+    const parts = [['devices', '-l'], ['mdns', 'services'], ['version']]
+    const shell = [
+      'getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.fingerprint',
+      'settings get global adb_wifi_enabled; getprop service.adb.tls.port',
+      'dumpsys package org.ippoan.nightring | grep -E "versionName|WRITE_SECURE_SETTINGS"',
+      'dumpsys activity services org.ippoan.nightring | grep -E "ServiceRecord|isForeground"',
+      'ip addr show wlan0',
+      `am broadcast -n ${RECEIVER}`,
+      'logcat -d -v time -t 1500 -s NightRing AdbDebuggingManager',
+    ]
+    if (serial) parts.push(...shell.map((c) => ['-s', serial, 'shell', c]))
+    let text = ''
+    for (const args of parts) {
+      const out = await this.call(args, 20_000).catch((e) => e.message)
+      text += `$ ${args.at(-1)}\n${out.trim().slice(-60_000)}\n\n`
+    }
+    return text
+  }
+
+  /** 携帯の画面の写し (PNG)。出力は文字として届くので、base64 で受け取る。 */
+  async screen(serial) {
+    const out = await this.call(['-s', serial, 'exec-out', 'screencap -p | base64'], 30_000)
+    const text = out.replace(/\s/g, '')
+    if (!text.startsWith('iVBOR')) throw new Error('画面の写しを取れませんでした')
+    return new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], { type: 'image/png' })
+  }
+
   /** 登録してある発信係の名前。未登録なら null */
   async dialer(serial) {
     const r = parseBroadcast(await this.call(['-s', serial, 'shell', `am broadcast -n ${RECEIVER}`], 15_000))

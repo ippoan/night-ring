@@ -190,6 +190,10 @@ class MainActivity : Activity() {
         }
         val on = WirelessController.isOn(this)
         root.text(if (on) "ON" else "OFF", 20f, bold = true)
+        if (on && WirelessProbe.dead) {
+            root.text("× ON ですが、待ち受けが止まっていて PC からつながりません", color = RED)
+            root.button("入れ直す") { WirelessController.restart(applicationContext) }
+        }
         root.button(if (on) "ワイヤレスデバッグを切る" else "ワイヤレスデバッグを入れる") {
             WirelessController.setManual(this, !on)
         }

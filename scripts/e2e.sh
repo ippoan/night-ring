@@ -417,6 +417,8 @@ part_wireless() {
   step "他で切り替えても、開いたままの画面の表示が追いつく"
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
   find_text "ワイヤレスデバッグを切る"
+  # 自分の待ち受けを探せないと、止まったことにも気づけない
+  until_ok 60 "待ち受けを見つける" has "logcat -d -s NightRing" "wireless listening: true"
   adb shell settings put global adb_wifi_enabled 0
   until_ok 10 "OFF の表示" ui_has "ワイヤレスデバッグを入れる"
   adb shell settings put global adb_wifi_enabled 1
