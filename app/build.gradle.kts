@@ -48,6 +48,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":dial"))
     testImplementation("junit:junit:4.13.2")
     // android.jar の org.json はスタブなので、JVM テストでは本物を使う
     testImplementation("org.json:json:20240303")
