@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# エミュレーターで、時刻の切り替えと 着信 → 不在 / 応答 / 再着信 / 折り返し を通しで確かめる。
+# 使い方: scripts/e2e.sh <debug apk> <night|alarm|boot>
+#   起動済みの google_apis イメージが 1 台つながっていること
+set -euo pipefail
+APK=$1
+PART=$2
+PKG=org.ippoan.nightring
+TILE=$PKG/.NightTileService
+NUM=0312345678
+OUT=${E2E_OUT:-e2e-out}
+mkdir -p "$OUT"
+SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+
+step() { echo; echo "=== $*"; }
+fail() {
+  echo "::error::[API $SDK $PART] $*"
+  adb exec-out screencap -p > "$OUT/fail.png" || true
+  {
+    adb shell dumpsys activity activities | head -80
+    adb shell dumpsys notification | head -300
+    adb shell dumpsys audio | head -300
+  } > "$OUT/fail-dumpsys.txt" || true
+  adb logcat -d > "$OUT/fail-logcat.txt" || true
+  grep -E 'NightRing|AndroidRuntime' "$OUT/fail-logcat.txt" | tail -60 || true
+  exit 1
+}
+# <秒> <説明> <コマンド...>  時間内に成り立つこと
+until_ok() {
+  local t=$1 what=$2 end; shift 2
+  end=$((SECONDS + t))
+  while ((SECONDS <= end)); do
+    if "$@"; then echo "ok: $what"; return; fi
+    sleep 0.5
+  done
+  fail "成り立たない (${t} 秒待った): $what"
+}
+# <秒> <説明> <コマンド...>  その間一度も成り立たないこと
+never() {
+  local t=$1 what=$2 end; shift 2
+  end=$((SECONDS + t))
+  while ((SECONDS <= end)); do
+    if "$@"; then fail "起きてはいけない: $what"; fi
+    sleep 0.5
+  done
+  echo "ok: 起きない: $what"
+}
+# grep -q は途中で閉じて pipefail に掛かるので、いったん全部受ける
+has() { local out; out=$(adb shell "$1" 2>/dev/null) || true; [[ $out =~ $2 ]]; }
+setting() { [ "$(adb shell settings get global "$1" | tr -d '\r')" = "$2" ]; }
+
+ringer()   { setting mode_ringer "$1"; } # 1=バイブ 2=音あり
+zen()      { setting zen_mode "$1"; }    # 0=なし 1=優先のみ
+volume()   { has "cmd media_session volume --stream $1 --get" "volume is $2 "; }
+setvol()   { adb shell cmd media_session volume --stream "$1" --set "$2" >/dev/null; }
+siren()    { has "dumpsys audio | grep USAGE_ALARM" "state:started"; }
+silent()   { ! siren; }
+screen()   { has "dumpsys activity activities | grep -E 'ResumedActivity'" "nightring/.AlarmActivity"; }
+noscreen() { ! screen; }
+alarming() { siren && screen; }
+state()    { has "dumpsys telephony.registry | grep -m1 mCallState" "mCallState=$1"; } # 0=なし 1=着信中 2=通話中
+call()     { adb emu gsm call $NUM >/dev/null; until_ok 15 "着信中" state 1; }
+hangup()   { adb emu gsm cancel $NUM >/dev/null; }
+shot()     { adb exec-out screencap -p > "$OUT/$1.png"; }
+tile()     { adb shell cmd statusbar click-tile $TILE; }
+crash()    { adb shell "kill -9 \$(pidof $PKG)" || true; }
+tap() {
+  local xy
+  for _ in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    xy=$(adb exec-out cat /sdcard/ui.xml | python3 -c '
+import re, sys
+m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % sys.argv[1], sys.stdin.read())
+if m:
+    a, b, c, d = map(int, m.groups())
+    print((a + c) // 2, (b + d) // 2)' "$1")
+    # shellcheck disable=SC2086
+    if [ -n "$xy" ]; then adb shell input tap $xy; echo "tap: $1"; return; fi
+    sleep 1
+  done
+  fail "ボタンが見つからない: $1"
+}
+# 端末の時計を今日の UTC の時:分:秒 にする (TIME_SET は OS が送る)
+clock() { adb shell "cmd alarm set-time \$(date -u -d \"\$(date -u +%Y-%m-%d) $1\" +%s)000" >/dev/null; }
+
+setup() {
+  step "準備"
+  adb root >/dev/null; sleep 2; adb wait-for-device
+  adb shell settings put global auto_time 0
+  adb shell settings put global auto_time_zone 0
+  adb shell cmd alarm set-timezone UTC >/dev/null
+  clock 12:00:00
+  adb install -r -g "$APK" >/dev/null
+  adb shell cmd notification allow_dnd $PKG
+  adb shell dumpsys deviceidle whitelist +$PKG >/dev/null
+  adb shell cmd appops set $PKG AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore
+  setvol 2 3
+  setvol 4 2
+  setvol 2 0 # 着信音量 0 = バイブ
+  until_ok 5 "最初はバイブ" ringer 1
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  sleep 2; shot main
+  adb shell input keyevent HOME
+  adb shell cmd statusbar add-tile $TILE; sleep 2
+}
+
+part_night() {
+  until_ok 5 "昼なのでバイブのまま" ringer 1
+
+  step "昼の不在着信では鳴らさない"
+  call; hangup
+  until_ok 15 "着信が終わる" state 0
+  never 5 "警報音" siren
+
+  step "22:00 に自動で始まる"
+  clock 21:59:50
+  until_ok 30 "着信音あり" ringer 2
+  until_ok 5 "おやすみモード (優先のみ)" zen 1
+  local max
+  max=$(adb shell cmd media_session volume --stream 2 --get | sed -nE 's/.*range \[[0-9]+\.\.([0-9]+)\].*/\1/p')
+  until_ok 5 "着信音量が最大 ($max)" volume 2 "$max"
+  until_ok 5 "問題なしで開始" has "logcat -d -s NightRing" "problems=\[\]"
+
+  step "夜間中にバイブへ変えられたら戻す"
+  setvol 2 0
+  sleep 2
+  until_ok 10 "着信音ありへ戻る" ringer 2
+  until_ok 5 "音量も戻る" volume 2 "$max"
+
+  step "06:00 に自動で終わる"
+  clock 05:59:50
+  until_ok 30 "バイブへ戻る" ringer 1
+  until_ok 5 "おやすみモードが元に戻る" zen 0
+
+  step "クイック設定タイル"
+  tile
+  until_ok 10 "ON で着信音あり" ringer 2
+  tile
+  until_ok 10 "OFF でバイブ" ringer 1
+  until_ok 5 "おやすみモードが元に戻る" zen 0
+
+  step "元の設定に戻る"
+  # 1 段上げるとバイブが解け、覚えていた音量が見える
+  adb shell cmd media_session volume --stream 2 --adj raise >/dev/null
+  sleep 1
+  volume 2 3 || volume 2 4 || { adb shell cmd media_session volume --stream 2 --get; fail "着信音量が元に戻らない"; }
+  echo "ok: 着信音量"
+}
+
+part_alarm() {
+  tile
+  until_ok 10 "夜間モード ON" ringer 2
+
+  step "ロック中の不在着信で警報"
+  adb shell locksettings set-pin 1111 >/dev/null
+  adb shell input keyevent SLEEP; sleep 2
+  call
+  never 3 "着信中に警報の画面" screen
+  hangup
+  until_ok 15 "警報音と全画面" alarming
+  sleep 1; shot alarm
+
+  step "警報中の再着信で引っ込む"
+  call
+  until_ok 5 "画面が消える" noscreen
+  until_ok 5 "警報音が止まる" silent
+  hangup
+  until_ok 15 "また不在なら鳴る" alarming
+
+  step "プロセスが落ちても鳴り直す"
+  crash
+  until_ok 75 "警報音が戻る" siren
+
+  step "止める"
+  until_ok 15 "画面" screen
+  tap 止める
+  until_ok 5 "警報音が止まる" silent
+  until_ok 5 "画面が消える" noscreen
+  until_ok 5 "アラーム音量が元に戻る" volume 4 2
+  never 7 "止めた後の警報音" siren
+
+  step "着信中にプロセスが落ちても不在と分かる"
+  call; sleep 1
+  crash
+  hangup
+  until_ok 20 "警報音と全画面" alarming
+
+  step "折り返す"
+  tap 折り返す
+  until_ok 10 "発信中" state 2
+  until_ok 5 "警報音が止まる" silent
+  hangup
+  until_ok 15 "通話が終わる" state 0
+  never 5 "自分からかけた後の警報音" siren
+
+  step "電話に出たら鳴らさない"
+  call
+  adb emu gsm accept $NUM >/dev/null
+  until_ok 10 "通話中" state 2
+  hangup
+  until_ok 15 "通話が終わる" state 0
+  never 5 "出た後の警報音" siren
+}
+
+part_boot() {
+  tile
+  until_ok 10 "夜間モード ON" ringer 2
+  adb shell locksettings set-pin 1111 >/dev/null
+
+  step "再起動後、ロック解除前の不在着信"
+  adb reboot; sleep 5; adb wait-for-device
+  until_ok 150 "起動" has "getprop sys.boot_completed" 1
+  has "dumpsys user" "RUNNING_LOCKED" || fail "ロック解除前になっていない"
+  until_ok 60 "電話が使える" has "getprop gsm.sim.state" "LOADED|READY"
+  sleep 5
+  call; hangup
+  until_ok 30 "ロック解除前でも警報音" siren
+  until_ok 15 "全画面" screen
+  shot locked-boot
+  tap 止める
+  until_ok 5 "警報音が止まる" silent
+}
+
+setup
+"part_$PART"
+echo; echo "すべて通過 (API $SDK $PART)"
