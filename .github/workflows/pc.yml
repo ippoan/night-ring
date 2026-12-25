@@ -32,7 +32,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
-      - run: node --test 'extension/test/*.test.mjs'
+      - run: node --test 'extension/test/*.test.mjs' 'desktop/test/*.test.mjs'
 
   windows:
     runs-on: windows-latest
@@ -56,6 +56,8 @@ jobs:
       # Windows だけの部分 (adb の起こし方) は Linux では組まれないので、ここで検査する
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # 携帯を探す PowerShell を、Windows PowerShell 5.1 で実際に動かす
+      - run: node --test desktop/test/mdns.test.mjs
       - run: cargo build --release
       # MSI は WiX 5.0.2 に固定 (v6 以降は OSMF の EULA の受諾が要り、無いと WIX7015 で止まる)
       - name: WiX 5.0.2

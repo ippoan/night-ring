@@ -497,7 +497,8 @@ part_dial() {
   until_ok 60 "Wi-Fi に接続" has "ip -4 addr show wlan0" "inet "
   call; hangup
   until_ok 15 "着信が終わる" state 0
-  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  # 着信が切れた直後の Android 11 では、-W を付けると戻ってこないことがある
+  adb shell am start -n $PKG/.MainActivity >/dev/null
   find_tap "着信履歴から発信"
   until_ok 15 "登録の画面" ui_has "発信する携帯を登録"
   adb shell input text "$code"
