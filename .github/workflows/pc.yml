@@ -1,0 +1,136 @@
+# PC の道具 (pc/): Chrome 拡張と host。Linux と Windows で検査し、main で版が上がっていれば Release (pc-v*) に出す。
+name: PC
+
+on:
+  pull_request:
+    paths: ['pc/**', '.github/workflows/pc.yml']
+  push:
+    branches: [main]
+    paths: ['pc/**', '.github/workflows/pc.yml']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: pc
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # host と拡張の版は揃えて上げる
+      - name: 版の揃い
+        run: |
+          host=$(sed -n 's/^version = "\(.*\)"$/\1/p' host/Cargo.toml | head -1)
+          ext=$(node -p "require('./extension/manifest.json').version")
+          echo "host=$host extension=$ext"
+          if [ "$host" != "$ext" ]; then echo "::error::host/Cargo.toml ($host) と extension/manifest.json ($ext) の版が違います"; exit 1; fi
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: pc }
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: node --test 'extension/test/*.test.mjs'
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 日本語を含む .ps1 は BOM が無いと Windows PowerShell 5.1 が Shift_JIS で読んで壊れる
+      - name: PowerShell の構文と BOM
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in git ls-files '*.ps1') {
+            $b = [IO.File]::ReadAllBytes($f)
+            if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) { Write-Host "::error file=$f::UTF-8 BOM がありません"; $bad++ }
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
+            foreach ($e in $errs) { Write-Host "::error file=$f,line=$($e.Extent.StartLineNumber)::$($e.Message)"; $bad++ }
+          }
+          if ($bad) { exit 1 }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: pc }
+      # Windows だけの部分 (adb の起こし方) は Linux では組まれないので、ここで検査する
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+      # MSI は WiX 5.0.2 に固定 (v6 以降は OSMF の EULA の受諾が要り、無いと WIX7015 で止まる)
+      - name: WiX 5.0.2
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+          & "$env:USERPROFILE\.dotnet\tools\wix.exe" extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+      # 拡張はテストを除いて dist/extension に写し、zip と MSI の両方に使う
+      - name: MSI と拡張の zip
+        shell: pwsh
+        run: |
+          $ver = (Get-Content -Raw extension/manifest.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force -Path dist/extension | Out-Null
+          Copy-Item -Recurse -Path extension/* -Destination dist/extension -Exclude test
+          Remove-Item -Recurse -Force -Path dist/extension/test -ErrorAction SilentlyContinue
+          Compress-Archive -Path dist/extension/* -DestinationPath dist/adb-connect-extension.zip -Force
+          ./installer/build-msi.ps1 -Version $ver -Exe target/release/adb-connect-host.exe -Extension dist/extension -Out dist/adb-connect.msi
+          Get-ChildItem -Recurse dist | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+      # runner のユーザーに入れて、置き場所・登録・manifest の中身を確かめ、外して消えることを確かめる
+      - name: MSI の検査
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'adb-connect'
+          $key = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\org.ippoan.adb_connect'
+          $p = Start-Process msiexec -ArgumentList '/i', (Resolve-Path dist/adb-connect.msi).Path, '/qn', '/l*v', 'install.log' -Wait -PassThru
+          if ($p.ExitCode) { Get-Content install.log -Tail 80; throw "msiexec /i が失敗しました ($($p.ExitCode))" }
+          foreach ($f in 'adb-connect-host.exe', 'org.ippoan.adb_connect.json', 'extension\manifest.json', 'extension\popup.html', 'extension\popup.js', 'extension\view.js') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f がありません" }
+          }
+          if (Test-Path (Join-Path $dir 'extension\test')) { throw '拡張のテストが入っています' }
+          $reg = (Get-ItemProperty $key).'(default)'
+          if ($reg -ne (Join-Path $dir 'org.ippoan.adb_connect.json')) { throw "登録の値が違います: $reg" }
+          $m = Get-Content -Raw (Join-Path $dir 'org.ippoan.adb_connect.json') | ConvertFrom-Json
+          if ($m.allowed_origins -ne 'chrome-extension://ngcpjgdnebmlmcpjmmnllojflfgafpec/' -or $m.path -ne 'adb-connect-host.exe') { throw "host の manifest が違います: $($m | ConvertTo-Json)" }
+          # 入れた host が、誤ったコードを断って答えること (native messaging の枠: 4 バイトの長さ + JSON)
+          $exe = Join-Path $dir 'adb-connect-host.exe'
+          $body = [Text.Encoding]::UTF8.GetBytes('{"type":"pair","code":"x"}')
+          $psi = [Diagnostics.ProcessStartInfo]::new($exe)
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+          $h = [Diagnostics.Process]::Start($psi)
+          $h.StandardInput.BaseStream.Write([BitConverter]::GetBytes([uint32]$body.Length), 0, 4)
+          $h.StandardInput.BaseStream.Write($body, 0, $body.Length)
+          $h.StandardInput.Close()
+          $ms = [IO.MemoryStream]::new(); $h.StandardOutput.BaseStream.CopyTo($ms); $h.WaitForExit()
+          $out = [Text.Encoding]::UTF8.GetString($ms.ToArray(), 4, $ms.Length - 4)
+          Write-Host "pair -> $out"
+          if (($out | ConvertFrom-Json).type -ne 'error') { throw "host が答えません: $out" }
+          $p = Start-Process msiexec -ArgumentList '/x', (Resolve-Path dist/adb-connect.msi).Path, '/qn', '/l*v', 'uninstall.log' -Wait -PassThru
+          if ($p.ExitCode) { Get-Content uninstall.log -Tail 80; throw "msiexec /x が失敗しました ($($p.ExitCode))" }
+          if (Test-Path $dir) { throw "外した後も $dir が残っています" }
+          if (Test-Path $key) { throw '外した後も登録が残っています' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adb-connect-windows
+          path: |
+            pc/dist/adb-connect.msi
+            pc/dist/adb-connect-extension.zip
+
+  release:
+    if: github.event_name == 'push'
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: adb-connect-windows
+          path: pc/dist
+      # アプリの Release を「最新」のままにするため --latest=false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="pc-v$(node -p "require('./extension/manifest.json').version")"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "::notice::$tag は公開済み"; exit 0; fi
+          gh release create "$tag" dist/adb-connect.msi dist/adb-connect-extension.zip --target "$GITHUB_SHA" --latest=false             --title "PC: スマホにつなぐ (adb) $tag" --notes "入れ方は pc/README.md"
