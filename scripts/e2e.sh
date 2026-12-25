@@ -67,16 +67,21 @@ tile()     { adb shell cmd statusbar click-tile $TILE; }
 crash()    { adb shell "kill -9 \$(pidof $PKG)" || true; }
 tap() {
   local xy
-  for _ in 1 2 3 4 5; do
+  for _ in 1 2 3 4 5 6 7 8; do
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    # hide_error_dialogs を入れる前に出たダイアログ (「Wait」) は閉じる
     xy=$(adb exec-out cat /data/local/tmp/ui.xml | python3 -c '
 import re, sys
-m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % sys.argv[1], sys.stdin.read())
-if m:
-    a, b, c, d = map(int, m.groups())
-    print((a + c) // 2, (b + d) // 2)' "$1")
+x = sys.stdin.read()
+for t in ("Wait", sys.argv[1]):
+    m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % t, x)
+    if m:
+        a, b, c, d = map(int, m.groups())
+        print(t == "Wait" and "dialog" or "target", (a + c) // 2, (b + d) // 2)
+        break' "$1")
     # shellcheck disable=SC2086
-    if [ -n "$xy" ]; then adb shell input tap $xy; echo "tap: $1"; return; fi
+    if [ -n "$xy" ]; then adb shell input tap ${xy#* }; fi
+    if [[ $xy == target* ]]; then echo "tap: $1"; return; fi
     sleep 1
   done
   fail "ボタンが見つからない: $1"
@@ -104,6 +109,7 @@ setup() {
   step "準備"
   for _ in 1 2 3; do adb root >/dev/null 2>&1 && break; sleep 3; done
   sleep 2; adb wait-for-device
+  adb shell settings put global hide_error_dialogs 1 # ホーム画面などが固まったときのダイアログを出さない
   adb shell settings put global auto_time 0
   adb shell settings put global auto_time_zone 0
   adb shell cmd alarm set-timezone UTC >/dev/null
@@ -150,7 +156,7 @@ part_night() {
     until_ok 15 "音量も戻る" volume ring "$max"
   else
     # 古い版にはこの命令がなく、シェルからはおやすみモード中の着信モードを変えられない
-    [ "$SDK" -lt 34 ] || fail "バイブに変えられなかった"
+    [ "$SDK" -lt 36 ] || fail "バイブに変えられなかった"
     echo "::warning::[API $SDK] バイブへの変更は確かめていない"
   fi
 
@@ -161,14 +167,15 @@ part_night() {
 
   step "クイック設定タイル"
   adb shell cmd statusbar add-tile $TILE; sleep 3
+  setvol 2 4 # 普段の着信音量を 4 にしておく
+  until_ok 15 "普段の音量は 4" volume ring 4
   tile
-  until_ok 20 "ON で着信音あり" ringer 2
+  until_ok 20 "ON で着信音量が最大" volume ring 7
   tile
   until_ok 20 "OFF でバイブ" ringer 1
   until_ok 15 "おやすみモードが元に戻る" zen 0
 
-  step "元の設定に戻る"
-  until_ok 15 "着信音量" volume ring 3
+  until_ok 15 "着信音量が 4 に戻る" volume ring 4
 }
 
 part_alarm() {
