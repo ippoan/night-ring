@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- 通し試験用。配布する release には入らない -->
+        <receiver android:name=".OtherModeReceiver" android:exported="true" tools:ignore="ExportedReceiver" />
+    </application>
+</manifest>

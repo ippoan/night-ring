@@ -207,6 +207,23 @@ part_night() {
   until_ok 5 "おやすみモードは ON のまま" zen 1
   adb shell cmd notification set_dnd off
   until_ok 15 "おやすみモード OFF" zen 0
+
+  step "お気に入りだけ鳴らす別のモードと重なっても、だれの電話でも鳴る"
+  adb shell am broadcast -n $PKG/.OtherModeReceiver >/dev/null
+  until_ok 15 "別のモードが ON" zen 1
+  adb logcat -c
+  tile
+  until_ok 20 "着信音量が最大" volume ring 7
+  until_ok 15 "別のモードを止める" has "logcat -d -s NightRing" "another mode blocks calls"
+  until_ok 15 "問題なし" has "logcat -d -s NightRing" "problems=\[\]"
+  until_ok 5 "他の通知は無音のまま" zen 1
+  call
+  until_ok 10 "着信音が鳴る" has "dumpsys audio | grep USAGE_NOTIFICATION_RINGTONE" "state:started"
+  hangup
+  until_ok 20 "警報" siren
+  adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
+  tile
+  until_ok 20 "バイブへ戻る" ringer 1
 }
 
 part_alarm() {

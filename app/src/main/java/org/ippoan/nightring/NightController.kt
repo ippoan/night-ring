@@ -78,7 +78,14 @@ object NightController {
             store.nightApplied = true
             // OS への反映に少しかかるので、待ってから実際の値を確かめる
             val app = ctx.applicationContext
-            handler.postDelayed({ if (isOn(app)) report(app, Store(app), entering) }, SETTLE_MS)
+            handler.postDelayed({
+                if (!isOn(app)) return@postDelayed
+                if (stopBlockingModes(app, Store(app))) {
+                    handler.postDelayed({ if (isOn(app)) report(app, Store(app), entering) }, SETTLE_MS)
+                } else {
+                    report(app, Store(app), entering)
+                }
+            }, SETTLE_MS)
             return
         }
         if (store.nightApplied) {
@@ -152,6 +159,23 @@ object NightController {
                 setRule(ctx, nm, store, true)
             }
         }
+    }
+
+    /**
+     * 他のアプリのモード (Digital Wellbeing の「おやすみ時間」など) は自分の方針を持ち、重なると厳しい方が勝つ。
+     * 「お気に入りの連絡先だけ」のモードが有効だと他の人の電話が鳴らないので、止めてから自分のルールを入れ直す。
+     * 止めたモードは、次にその開始時刻が来れば元どおり始まる。targetSdk 35 以上ではこの方法は使えない。
+     */
+    private fun stopBlockingModes(ctx: Context, store: Store): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (!nm.isNotificationPolicyAccessGranted || Health.dndAllowsAllCalls(ctx)) return false
+        Log.w(TAG, "another mode blocks calls; turning it off")
+        guard("stop modes") {
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            setRule(ctx, nm, store, false)
+            setRule(ctx, nm, store, true)
+        }
+        return true
     }
 
     /**

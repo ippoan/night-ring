@@ -67,17 +67,21 @@ object Health {
     /** 夜間モード中に、実際に電話が鳴る状態になっているか。設定した値ではなく端末の今の値を見る。 */
     fun ringProblems(ctx: Context): List<String> = buildList {
         val am = ctx.getSystemService(AudioManager::class.java)
-        val nm = ctx.getSystemService(NotificationManager::class.java)
         if (NightController.ringerMode(ctx) != AudioManager.RINGER_MODE_NORMAL) add("バイブを解除できませんでした")
         else if (am.getStreamVolume(AudioManager.STREAM_RING) == 0) add("着信音量が 0 です")
-        val filter = nm.currentInterruptionFilter
-        if (NightController.blocksCalls(filter)) add("おやすみモードが電話を止めています")
-        else if (filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY && nm.isNotificationPolicyAccessGranted) {
-            // 複数のおやすみモードを合わせた結果 (Android 11 以降)
-            val policy = if (Build.VERSION.SDK_INT >= 30) nm.consolidatedNotificationPolicy else nm.notificationPolicy
-            if (!NightController.allowsAllCalls(policy)) add("別のおやすみモードが電話を止めています")
-        }
+        if (!dndAllowsAllCalls(ctx)) add("別のおやすみモードが電話を止めています")
         if (Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0) add("機内モードです")
+    }
+
+    /** 有効なおやすみモードをすべて合わせた結果 (Android 11 以降) が、だれからの電話も通すか。 */
+    fun dndAllowsAllCalls(ctx: Context): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val filter = nm.currentInterruptionFilter
+        if (NightController.blocksCalls(filter)) return false
+        if (filter != NotificationManager.INTERRUPTION_FILTER_PRIORITY || !nm.isNotificationPolicyAccessGranted) return true
+        return NightController.allowsAllCalls(
+            if (Build.VERSION.SDK_INT >= 30) nm.consolidatedNotificationPolicy else nm.notificationPolicy,
+        )
     }
 
     /** メーカー独自の省電力。OS から状態を読めないので、文章で案内する。 */
