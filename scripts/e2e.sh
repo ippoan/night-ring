@@ -49,6 +49,7 @@ never() {
 has() { local out; out=$(adb shell "$1" 2>/dev/null) || true; [[ $out =~ $2 ]]; }
 setting() { [ "$(adb shell settings get global "$1" | tr -d '\r')" = "$2" ]; }
 
+vibrated() { adb logcat -d -b all | grep -c 'internal_ringer_mode_changed vibrate' || true; }
 ringer()   { setting mode_ringer "$1"; } # 1=バイブ 2=音あり
 zen()      { setting zen_mode "$1"; }    # 0=なし 1=優先のみ
 volume()   { [ "$(adb shell settings get system "volume_$1_speaker" | tr -d '\r')" = "$2" ]; } # ring / alarm
@@ -108,8 +109,8 @@ setup() {
   adb shell cmd alarm set-timezone UTC >/dev/null
   clock 12:00:00
   adb install -r -g "$APK" >/dev/null
+  INSTALLED=$SECONDS
   adb shell cmd notification allow_dnd $PKG
-  adb shell cmd notification allow_dnd com.android.shell # おやすみモード中に着信音量を 0 にするため
   adb shell dumpsys deviceidle whitelist +$PKG >/dev/null
   adb shell cmd appops set $PKG AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore
   setvol 2 3
@@ -139,10 +140,19 @@ part_night() {
   until_ok 15 "問題なしで開始" has "logcat -d -s NightRing" "problems=\[\]"
 
   step "夜間中にバイブへ変えられたら戻す"
-  setvol 2 0
-  sleep 2
-  until_ok 20 "着信音ありへ戻る" ringer 2
-  until_ok 15 "音量も戻る" volume ring "$max"
+  local before after
+  before=$(vibrated)
+  adb shell cmd audio set-ringer-mode VIBRATE || true
+  sleep 1
+  after=$(vibrated)
+  if ((after > before)); then
+    until_ok 20 "着信音ありへ戻る" ringer 2
+    until_ok 15 "音量も戻る" volume ring "$max"
+  else
+    # 古い版にはこの命令がなく、シェルからはおやすみモード中の着信モードを変えられない
+    [ "$SDK" -lt 34 ] || fail "バイブに変えられなかった"
+    echo "::warning::[API $SDK] バイブへの変更は確かめていない"
+  fi
 
   step "06:00 に自動で終わる"
   clock 05:59:50
@@ -210,6 +220,7 @@ part_alarm() {
   call
   adb emu gsm accept $NUM >/dev/null
   until_ok 20 "通話中" state 2
+  sleep 3
   hangup
   until_ok 15 "通話が終わる" state 0
   never 5 "出た後の警報音" siren
@@ -220,8 +231,12 @@ part_boot() {
   adb shell locksettings set-pin 1111 >/dev/null
 
   step "再起動後、ロック解除前の不在着信"
+  # 権限の保存は最大 1 分ほど遅れる。その前に再起動すると許可が失われる
+  local rest=$((100 - (SECONDS - INSTALLED)))
+  ((rest <= 0)) || sleep "$rest"
   adb reboot; sleep 5; adb wait-for-device
   until_ok 150 "起動" has "getprop sys.boot_completed" 1
+  has "dumpsys package $PKG" "READ_PHONE_STATE: granted=true" || fail "再起動で権限が失われた"
   has "dumpsys user" "RUNNING_LOCKED" || fail "ロック解除前になっていない"
   until_ok 60 "電話が使える" has "getprop gsm.sim.state" "LOADED|READY"
   settle
