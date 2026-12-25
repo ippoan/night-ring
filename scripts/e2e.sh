@@ -266,16 +266,23 @@ part_boot() {
 
 adbwifi() { setting adb_wifi_enabled "$1"; } # 1=ワイヤレスデバッグ ON
 # 設定だけでなく、adbd が実際に待ち受けているか
-adblive() { adbwifi 1 && [[ $(adb shell getprop service.adb.tls.port) =~ ^[1-9] ]]; }
+adblive() {
+  adbwifi 1 || return 1
+  [[ $(adb shell getprop service.adb.tls.port) =~ ^[1-9] ]] && return
+  # Android 17 はこの値を使わない。OS が最後に受け取ったポートを見る (止まると 0)
+  [[ $(adb logcat -d -s AdbDebuggingManager | grep 'Received tls port=' | tail -1) =~ port=[1-9] ]]
+}
 watching() { has "dumpsys activity services $PKG" "WirelessService"; }
 ssid()    { has "cmd wifi status" "SSID: \"AndroidWifi\""; }
 # 画面に見えるまで下へ送ってから押す
 find_tap() {
-  local size
-  for _ in $(seq 12); do
+  local size y
+  size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  for _ in $(seq 14); do
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-    if [[ $(adb exec-out cat /data/local/tmp/ui.xml) == *"text=\"$1\""* ]]; then sleep 2; tap "$1"; return; fi
-    size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+    y=$(adb exec-out cat /data/local/tmp/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
+    # 画面の下端に半分隠れているときは、もう少し送る
+    if [ -n "$y" ] && ((y < ${size#*x} * 85 / 100)); then sleep 2; tap "$1"; return; fi
     adb shell input swipe $((${size%x*} / 2)) $((${size#*x} * 6 / 10)) $((${size%x*} / 2)) $((${size#*x} * 4 / 10)) 400
     sleep 1
   done
