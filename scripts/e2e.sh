@@ -60,7 +60,6 @@ setvol()   { adb shell cmd media_session volume --stream "$1" --set "$2" >/dev/n
 siren()    { has "dumpsys audio | grep USAGE_ALARM" "state:started"; }
 silent()   { ! siren; }
 loud()     { volume ring 7; }
-normal_volume() { volume ring "$1"; }
 screen()   { has "dumpsys activity activities | grep -E 'ResumedActivity'" "nightring/.AlarmActivity"; }
 noscreen() { ! screen; }
 alarming() { siren && screen; }
@@ -216,21 +215,25 @@ part_night() {
   until_ok 30 "バイブへ戻る" ringer 1
   until_ok 15 "おやすみモードが元に戻る" zen 0
 
-  step "クイック設定タイル"
-  adb shell cmd statusbar add-tile $TILE; sleep 3
+  step "終わると、始まる前の音ありに戻る (初期値)"
   setvol 2 4 # 普段の着信音量を 4 にしておく
   until_ok 15 "普段の音量は 4" volume ring 4
   until_ok 15 "音あり" ringer 2
-  retry "タイルで ON" loud "" -- tile
-  sleep 2
-  retry "タイルで OFF" normal_volume 4 -- tile
-  sleep 3
-  until_ok 5 "始まる前の音ありに戻る" ringer 2
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  find_tap "今すぐ ON にする"
+  until_ok 20 "ON で着信音量が最大" volume ring 7
+  find_tap "今すぐ OFF にする"
+  until_ok 20 "着信音量が 4 に戻る" volume ring 4
+  sleep 3
+  until_ok 5 "音ありのまま" ringer 2
+  # この先は「必ずバイブ」で確かめる
   find_tap "夜間が終わったら: 元の状態"
   sleep 1; tap "バイブ"
   until_ok 10 "必ずバイブにする" ui_has "夜間が終わったら: バイブ"
   adb shell input keyevent HOME
+
+  step "クイック設定タイル"
+  adb shell cmd statusbar add-tile $TILE; sleep 3
   retry "タイルで ON" loud "" -- tile
   until_ok 20 "ON で着信音量が最大" volume ring 7
   retry "タイルで OFF" ringer 1 -- tile
