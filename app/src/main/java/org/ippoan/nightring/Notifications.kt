@@ -16,6 +16,7 @@ object Notifications {
     private const val ID_NIGHT = 3
     private const val ID_ALARM_SCREEN = 4
     private const val ID_UPDATE = 5
+    const val ID_WIRELESS_SERVICE = 6
 
     private const val CH_STARTED = "night_started"
     private const val CH_WARNING = "night_warning"
@@ -23,6 +24,7 @@ object Notifications {
     private const val CH_ALARM = "alarm"
     private const val CH_ALARM_SOUND = "alarm_sound"
     private const val CH_UPDATE = "update"
+    private const val CH_WIRELESS = "wireless"
 
     private fun nm(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
 
@@ -50,6 +52,7 @@ object Notifications {
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
                 channel(CH_SERVICE, "動作中の表示", NotificationManager.IMPORTANCE_LOW) { setShowBadge(false) },
+                channel(CH_WIRELESS, "ワイヤレスデバッグの見張り", NotificationManager.IMPORTANCE_MIN) { setShowBadge(false) },
                 channel(CH_UPDATE, "アプリの更新", NotificationManager.IMPORTANCE_LOW) {},
             ),
         )
@@ -150,6 +153,12 @@ object Notifications {
         alarmHasSound = false
         nm(ctx).cancel(ID_ALARM_SCREEN)
     }
+
+    // --- ワイヤレスデバッグ ---
+
+    fun wirelessService(ctx: Context): Notification =
+        builder(ctx, CH_WIRELESS, "Wi-Fi を見張っています", "覚えた Wi-Fi でワイヤレスデバッグを入れます")
+            .setContentIntent(openMain(ctx)).setOngoing(true).build()
 
     // --- 更新 ---
 

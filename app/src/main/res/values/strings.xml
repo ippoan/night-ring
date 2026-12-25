@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">夜間着信</string>
     <string name="tile_label">夜間着信</string>
+    <string name="wireless_tile_label">ワイヤレスデバッグ</string>
 </resources>

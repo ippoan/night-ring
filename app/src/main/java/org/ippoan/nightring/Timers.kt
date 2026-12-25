@@ -11,7 +11,7 @@ import android.util.Log
 const val TAG = "NightRing"
 
 /** 正確な時刻に起こす予約。同じ種類は常に 1 件だけで、入れ直すと上書きになる。 */
-enum class Timer { NIGHT, CALL_CHECK, ALARM, TEST }
+enum class Timer { NIGHT, CALL_CHECK, ALARM, TEST, WIRELESS }
 
 object Timers {
     private fun pending(ctx: Context, timer: Timer) = PendingIntent.getBroadcast(
@@ -47,6 +47,7 @@ class TimerReceiver : BroadcastReceiver() {
             Timer.NIGHT -> NightController.sync(context)
             Timer.CALL_CHECK -> CallHandler.verify(context)
             Timer.ALARM -> AlarmController.resume(context)
+            Timer.WIRELESS -> WirelessController.sync(context, null)
             Timer.TEST -> AlarmController.start(context, null, test = true)
         }
     }

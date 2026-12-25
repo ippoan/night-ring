@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # エミュレーターで、時刻の切り替えと 着信 → 不在 / 応答 / 再着信 / 折り返し を通しで確かめる。
-# 使い方: scripts/e2e.sh <debug apk> <night|alarm|boot>
+# 使い方: scripts/e2e.sh <debug apk> <night|alarm|boot|wireless>
 #   起動済みの google_apis イメージが 1 台つながっていること
 set -euo pipefail
 APK=$1
@@ -262,6 +262,97 @@ part_boot() {
   shot locked-boot
   tap 止める
   until_ok 15 "警報音が止まる" silent
+}
+
+adbwifi() { setting adb_wifi_enabled "$1"; } # 1=ワイヤレスデバッグ ON
+# 設定だけでなく、adbd が実際に待ち受けているか
+adblive() {
+  adbwifi 1 || return 1
+  [[ $(adb shell getprop service.adb.tls.port) =~ ^[1-9] ]] && return
+  # Android 17 はこの値を使わない。OS が最後に受け取ったポートを見る (止まると 0)
+  [[ $(adb logcat -d -s AdbDebuggingManager | grep 'Received tls port=' | tail -1) =~ port=[1-9] ]]
+}
+watching() { has "dumpsys activity services $PKG" "WirelessService"; }
+ssid()    { has "cmd wifi status" "SSID: \"AndroidWifi\""; }
+# 画面に見えるまで下へ送ってから押す
+find_tap() {
+  local size y
+  size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  for _ in $(seq 14); do
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    y=$(adb exec-out cat /data/local/tmp/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
+    # 画面の下端に半分隠れているときは、もう少し送る
+    if [ -n "$y" ] && ((y < ${size#*x} * 85 / 100)); then sleep 2; tap "$1"; return; fi
+    adb shell input swipe $((${size%x*} / 2)) $((${size#*x} * 6 / 10)) $((${size%x*} / 2)) $((${size#*x} * 4 / 10)) 400
+    sleep 1
+  done
+  fail "見つからない: $1"
+}
+reconnect() {
+  adb shell svc wifi disable
+  until_ok 20 "Wi-Fi が切れると OFF" adbwifi 0
+  adb shell svc wifi enable
+  until_ok 60 "Wi-Fi に再接続" ssid
+}
+
+part_wireless() {
+  adb shell pm grant $PKG android.permission.WRITE_SECURE_SETTINGS
+  adb shell settings put secure location_mode 3
+  adb shell settings put global development_settings_enabled 1
+  adb shell svc wifi enable
+  until_ok 60 "Wi-Fi に接続" ssid
+  until_ok 5 "最初は OFF" adbwifi 0
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+
+  step "Wi-Fi を覚えると ON"
+  find_tap "覚えた Wi-Fi で自動的に入れる"
+  until_ok 15 "見張りが動く" watching
+  never 3 "覚える前に ON" adbwifi 1
+  find_tap "この Wi-Fi を覚える"
+  # 初めてのアクセスポイントでは OS が確認を出す
+  sleep 3; shot wireless-confirm
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  if [[ $(adb exec-out cat /data/local/tmp/ui.xml) == *"Always allow on this network"* ]]; then
+    tap "Always allow on this network"
+    tap "Allow"
+  fi
+  until_ok 15 "ON" adblive
+
+  step "つなぎ直しても自動で ON"
+  adb shell input keyevent HOME
+  reconnect
+  until_ok 30 "自動で ON" adblive
+
+  step "タイル。手動の OFF は上書きしない"
+  adb shell cmd statusbar add-tile $PKG/.WirelessTileService; sleep 3
+  adb shell cmd statusbar click-tile $PKG/.WirelessTileService
+  until_ok 15 "OFF" adbwifi 0
+  never 8 "勝手に ON へ戻る" adbwifi 1
+  adb shell cmd statusbar click-tile $PKG/.WirelessTileService
+  until_ok 15 "ON" adblive
+  reconnect
+  until_ok 30 "手動で入れ直した後も自動で ON" adblive
+
+  step "時間帯 (8:00〜20:00)"
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  find_tap "時間帯を決める"
+  sleep 2; shot wireless
+  adb shell input keyevent HOME
+  reconnect
+  until_ok 30 "時間帯の中なので ON" adblive
+  clock 19:59:50
+  until_ok 30 "20:00 に OFF" adbwifi 0
+  reconnect
+  never 8 "時間帯の外で ON" adbwifi 1
+  clock 07:59:50
+  until_ok 30 "8:00 に ON" adblive
+
+  step "忘れた Wi-Fi では入れない"
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  find_tap "「AndroidWifi」を忘れる"
+  adb shell input keyevent HOME
+  reconnect
+  never 8 "知らない Wi-Fi で ON" adbwifi 1
 }
 
 setup

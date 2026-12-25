@@ -1,13 +1,20 @@
 package org.ippoan.nightring
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.StatusBarManager
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Icon
+import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -37,6 +44,7 @@ class MainActivity : Activity() {
         super.onResume()
         NightController.sync(this, direct = true)
         UpdateJob.schedule(this)
+        WirelessController.start(this, forget = false)
         render()
     }
 
@@ -55,6 +63,7 @@ class MainActivity : Activity() {
         testSection(root)
         settingsSection(root)
         adviceSection(root)
+        if (WirelessController.supported) wirelessSection(root)
         updateSection(root)
         scroll.removeAllViews()
         scroll.addView(root)
@@ -104,6 +113,7 @@ class MainActivity : Activity() {
             Timers.set(this, Timer.TEST, System.currentTimeMillis() + 10_000)
             toast("10 秒後に鳴ります。画面をロックして待ってください")
         }
+        addTileButton(root, NightTileService::class.java, R.string.tile_label, R.drawable.ic_bell)
         root.text("本番の確認は、バイブのまま夜間モードを ON にし、別の電話からかけて出ずに切ってください。", 13f)
     }
 
@@ -150,6 +160,81 @@ class MainActivity : Activity() {
         root.text("・着信を拒否したときも警報が鳴ります (不在と区別できないため)\n・「強制停止」をすると、次にアプリを開くまで切り替えも警報も動きません\n・LINE などのアプリの通話は対象外です")
     }
 
+    private fun wirelessSection(root: LinearLayout) {
+        root.heading("ワイヤレスデバッグ")
+        if (!WirelessController.granted(this)) {
+            root.text("PC につないで、次のコマンドを一度だけ実行してください (Android の制限で、画面からは許可できません)。", color = RED)
+            root.text(WirelessController.GRANT_COMMAND, 13f).setTextIsSelectable(true)
+            return
+        }
+        val on = WirelessController.isOn(this)
+        root.text(if (on) "ON" else "OFF", 20f, bold = true)
+        root.button(if (on) "ワイヤレスデバッグを切る" else "ワイヤレスデバッグを入れる") {
+            WirelessController.setManual(this, !on)
+            scroll.postDelayed({ if (!isDestroyed) render() }, 1_000)
+        }
+        addTileButton(root, WirelessTileService::class.java, R.string.wireless_tile_label, R.drawable.ic_wireless_debug)
+
+        root.switch("覚えた Wi-Fi で自動的に入れる", store.wirelessAuto) { store.wirelessAuto = it; applyWireless() }
+        locationProblem()?.let { (message, fix) ->
+            root.text("× $message", color = RED)
+            root.button("位置情報を設定") { fix() }
+        }
+        val ssid = WirelessController.currentSsid(this)
+        val known = store.wirelessNetworks
+        root.text(if (ssid == null) "今の Wi-Fi: 分かりません" else "今の Wi-Fi: $ssid" + if (ssid in known) " (覚えています)" else "")
+        if (ssid != null && ssid !in known) {
+            root.button("この Wi-Fi を覚える") { store.wirelessNetworks = known + ssid; applyWireless() }
+        }
+        for (name in known.sorted()) {
+            root.button("「$name」を忘れる") { store.wirelessNetworks = known - name; applyWireless() }
+        }
+        val w = store.wirelessWindow
+        root.switch("時間帯を決める", w.auto) { store.wirelessWindow = w.copy(auto = it); applyWireless() }
+        if (w.auto) {
+            root.button("入れる時刻 ${hm(w.startMinute)}") {
+                pickTime(w.startMinute, w.endMinute) { store.wirelessWindow = w.copy(startMinute = it); applyWireless() }
+            }
+            root.button("切る時刻 ${hm(w.endMinute)}") {
+                pickTime(w.endMinute, w.startMinute) { store.wirelessWindow = w.copy(endMinute = it); applyWireless() }
+            }
+        }
+        root.text("・知らない Wi-Fi では、時間帯の中でも自動では入れません\n・初めてのアクセスポイントでは Android が確認を出します。「常に許可」を選んでください\n・手動で切り替えると、Wi-Fi か時間帯が次に変わるまで保ちます\n・知らない Wi-Fi で手動で入れたものは、自動では切りません", 13f)
+    }
+
+    private fun applyWireless() {
+        WirelessController.start(this, forget = true)
+        render()
+        scroll.postDelayed({ if (!isDestroyed) render() }, 1_000)
+    }
+
+    /** Wi-Fi の名前を裏で読むのに足りないものと、その直し方。 */
+    private fun locationProblem(): Pair<String, () -> Unit>? {
+        fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+        val fine = Manifest.permission.ACCESS_FINE_LOCATION
+        val background = Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        return when {
+            !has(fine) -> "Wi-Fi の名前を読むため、位置情報 (正確) の許可が要ります" to
+                { ask(fine, arrayOf(fine, Manifest.permission.ACCESS_COARSE_LOCATION), details) }
+            !has(background) -> "位置情報を「常に許可」にしてください" to { ask(background, arrayOf(background), details) }
+            !getSystemService(LocationManager::class.java).isLocationEnabled -> "端末の位置情報がオフです" to
+                { open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+            else -> null
+        }
+    }
+
+    private fun addTileButton(root: LinearLayout, service: Class<*>, label: Int, icon: Int) {
+        if (Build.VERSION.SDK_INT < 33) return
+        root.button("クイック設定に「${getString(label)}」を追加") {
+            getSystemService(StatusBarManager::class.java).requestAddTileService(
+                ComponentName(this, service), getString(label), Icon.createWithResource(this, icon), mainExecutor,
+            ) { result ->
+                if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) toast("もう追加されています")
+            }
+        }
+    }
+
     private fun updateSection(root: LinearLayout) {
         root.heading("更新")
         root.text("今の版 ${BuildConfig.VERSION_NAME}")
@@ -171,15 +256,18 @@ class MainActivity : Activity() {
 
     private fun fix(item: HealthItem) {
         val p = item.permission
-        // 一度も断られていない、または断られても再び尋ねられるなら、その場で尋ねる
+        if (p != null && checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) ask(p, arrayOf(p), item.settings)
+        else item.settings?.let { open(it) }
+    }
+
+    /** 一度も断られていない、または断られても再び尋ねられるなら、その場で尋ねる。だめなら設定画面へ。 */
+    private fun ask(key: String, permissions: Array<String>, settings: Intent?) {
         val asked = getPreferences(MODE_PRIVATE)
-        if (p != null && checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
-            (shouldShowRequestPermissionRationale(p) || !asked.getBoolean(p, false))
-        ) {
-            asked.edit().putBoolean(p, true).apply()
-            requestPermissions(arrayOf(p), 1)
+        if (shouldShowRequestPermissionRationale(key) || !asked.getBoolean(key, false)) {
+            asked.edit().putBoolean(key, true).apply()
+            requestPermissions(permissions, 1)
         } else {
-            item.settings?.let { open(it) }
+            settings?.let { open(it) }
         }
     }
 
