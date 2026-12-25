@@ -40,7 +40,7 @@
 | `Updater` | 自動更新 |
 | `scripts/e2e.sh` | エミュレーターに電話をかける通し試験 |
 
-`main` に push すると、テスト → エミュレーター (Android 11 / 14 / 16) → 署名 → Release と GitHub Pages へ公開、の順に進む。
+`main` に push すると、テスト → エミュレーター (Android 11 / 14 / 16 / 17) → 署名 → Release と GitHub Pages へ公開、の順に進む。
 どこかで失敗した版は公開されない。
 
 署名鍵は repo secret の `RELEASE_KEYSTORE_BASE64` / `RELEASE_KEYSTORE_PASSWORD`。鍵を失うと上書き更新ができず、入れ直しになる。

@@ -13,7 +13,7 @@ import android.os.Looper
 import android.util.Log
 
 /**
- * 夜間中にバイブへ変えられたらすぐ戻すための見張り。着信の検知はしない。
+ * 着信モードと音量を変える場所であり、夜間中にバイブへ変えられたらすぐ戻す見張り。着信の検知はしない。
  * RINGER_MODE_CHANGED は Manifest では受けられない。止まっていても 15 分ごとの予約と着信時の確認が補う。
  */
 class NightService : Service() {
@@ -42,7 +42,7 @@ class NightService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
         startForeground(Notifications.ID_NIGHT_SERVICE, Notifications.nightService(this))
-        if (!NightController.isOn(this)) shutdown()
+        NightController.apply(this)
         return START_STICKY
     }
 
@@ -63,12 +63,15 @@ class NightService : Service() {
     companion object {
         private var instance: NightService? = null
 
-        fun start(ctx: Context) {
-            if (instance != null) return
-            try {
+        /** @return これから起動して apply するなら true。もう動いている、または起動できなければ false */
+        fun start(ctx: Context): Boolean {
+            if (instance != null) return false
+            return try {
                 ctx.startForegroundService(Intent(ctx, NightService::class.java))
+                true
             } catch (e: RuntimeException) { // バックグラウンドからの開始制限
                 Log.w(TAG, "night service not started: $e")
+                false
             }
         }
 

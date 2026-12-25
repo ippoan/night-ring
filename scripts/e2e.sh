@@ -18,8 +18,8 @@ fail() {
   adb exec-out screencap -p > "$OUT/fail.png" || true
   {
     adb shell dumpsys activity activities | head -80
-    adb shell dumpsys notification | head -300
-    adb shell dumpsys audio | head -300
+    adb shell dumpsys notification | head -1500
+    adb shell dumpsys audio | head -1500
   } > "$OUT/fail-dumpsys.txt" || true
   adb logcat -d > "$OUT/fail-logcat.txt" || true
   grep -E 'NightRing|AndroidRuntime' "$OUT/fail-logcat.txt" | tail -60 || true
@@ -83,6 +83,20 @@ if m:
 # 端末の時計を今日の UTC の時:分:秒 にする (TIME_SET は OS が送る)
 clock() { adb shell "cmd alarm set-time \$(date -u -d \"\$(date -u +%Y-%m-%d) $1\" +%s)000" >/dev/null; }
 
+# 起動直後やインストール直後は放送が詰まり、着信の知らせも遅れる。流れるのを待つ
+settle() {
+  if [ "$SDK" -ge 31 ]; then timeout 150 adb shell am wait-for-broadcast-idle >/dev/null || true; else sleep 40; fi
+  echo "ok: 端末が落ち着いた"
+}
+# Android 17 以降で黙って無視される音声の操作をしていないこと
+hardened() { ! has "logcat -d | grep AudioHardening | grep nightring" "nightring"; }
+night_on() {
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  tap "今すぐ ON にする"
+  until_ok 20 "夜間モード ON" ringer 2
+  adb shell input keyevent HOME
+}
+
 setup() {
   step "準備"
   adb root >/dev/null; sleep 2; adb wait-for-device
@@ -97,15 +111,15 @@ setup() {
   setvol 2 3
   setvol 4 2
   setvol 2 0 # 着信音量 0 = バイブ
-  until_ok 5 "最初はバイブ" ringer 1
+  until_ok 15 "最初はバイブ" ringer 1
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
   sleep 2; shot main
   adb shell input keyevent HOME
-  adb shell cmd statusbar add-tile $TILE; sleep 2
+  settle
 }
 
 part_night() {
-  until_ok 5 "昼なのでバイブのまま" ringer 1
+  until_ok 15 "昼なのでバイブのまま" ringer 1
 
   step "昼の不在着信では鳴らさない"
   call; hangup
@@ -115,29 +129,30 @@ part_night() {
   step "22:00 に自動で始まる"
   clock 21:59:50
   until_ok 30 "着信音あり" ringer 2
-  until_ok 5 "おやすみモード (優先のみ)" zen 1
+  until_ok 15 "おやすみモード (優先のみ)" zen 1
   local max
   max=$(adb shell cmd media_session volume --stream 2 --get | sed -nE 's/.*range \[[0-9]+\.\.([0-9]+)\].*/\1/p')
-  until_ok 5 "着信音量が最大 ($max)" volume 2 "$max"
-  until_ok 5 "問題なしで開始" has "logcat -d -s NightRing" "problems=\[\]"
+  until_ok 15 "着信音量が最大 ($max)" volume 2 "$max"
+  until_ok 15 "問題なしで開始" has "logcat -d -s NightRing" "problems=\[\]"
 
   step "夜間中にバイブへ変えられたら戻す"
   setvol 2 0
   sleep 2
-  until_ok 10 "着信音ありへ戻る" ringer 2
-  until_ok 5 "音量も戻る" volume 2 "$max"
+  until_ok 20 "着信音ありへ戻る" ringer 2
+  until_ok 15 "音量も戻る" volume 2 "$max"
 
   step "06:00 に自動で終わる"
   clock 05:59:50
   until_ok 30 "バイブへ戻る" ringer 1
-  until_ok 5 "おやすみモードが元に戻る" zen 0
+  until_ok 15 "おやすみモードが元に戻る" zen 0
 
   step "クイック設定タイル"
+  adb shell cmd statusbar add-tile $TILE; sleep 3
   tile
-  until_ok 10 "ON で着信音あり" ringer 2
+  until_ok 20 "ON で着信音あり" ringer 2
   tile
-  until_ok 10 "OFF でバイブ" ringer 1
-  until_ok 5 "おやすみモードが元に戻る" zen 0
+  until_ok 20 "OFF でバイブ" ringer 1
+  until_ok 15 "おやすみモードが元に戻る" zen 0
 
   step "元の設定に戻る"
   # 1 段上げるとバイブが解け、覚えていた音量が見える
@@ -148,8 +163,7 @@ part_night() {
 }
 
 part_alarm() {
-  tile
-  until_ok 10 "夜間モード ON" ringer 2
+  night_on
 
   step "ロック中の不在着信で警報"
   adb shell locksettings set-pin 1111 >/dev/null
@@ -162,8 +176,8 @@ part_alarm() {
 
   step "警報中の再着信で引っ込む"
   call
-  until_ok 5 "画面が消える" noscreen
-  until_ok 5 "警報音が止まる" silent
+  until_ok 15 "画面が消える" noscreen
+  until_ok 15 "警報音が止まる" silent
   hangup
   until_ok 15 "また不在なら鳴る" alarming
 
@@ -174,9 +188,9 @@ part_alarm() {
   step "止める"
   until_ok 15 "画面" screen
   tap 止める
-  until_ok 5 "警報音が止まる" silent
-  until_ok 5 "画面が消える" noscreen
-  until_ok 5 "アラーム音量が元に戻る" volume 4 2
+  until_ok 15 "警報音が止まる" silent
+  until_ok 15 "画面が消える" noscreen
+  until_ok 15 "アラーム音量が元に戻る" volume 4 2
   never 7 "止めた後の警報音" siren
 
   step "着信中にプロセスが落ちても不在と分かる"
@@ -187,8 +201,8 @@ part_alarm() {
 
   step "折り返す"
   tap 折り返す
-  until_ok 10 "発信中" state 2
-  until_ok 5 "警報音が止まる" silent
+  until_ok 20 "発信中" state 2
+  until_ok 15 "警報音が止まる" silent
   hangup
   until_ok 15 "通話が終わる" state 0
   never 5 "自分からかけた後の警報音" siren
@@ -196,15 +210,14 @@ part_alarm() {
   step "電話に出たら鳴らさない"
   call
   adb emu gsm accept $NUM >/dev/null
-  until_ok 10 "通話中" state 2
+  until_ok 20 "通話中" state 2
   hangup
   until_ok 15 "通話が終わる" state 0
   never 5 "出た後の警報音" siren
 }
 
 part_boot() {
-  tile
-  until_ok 10 "夜間モード ON" ringer 2
+  night_on
   adb shell locksettings set-pin 1111 >/dev/null
 
   step "再起動後、ロック解除前の不在着信"
@@ -212,15 +225,17 @@ part_boot() {
   until_ok 150 "起動" has "getprop sys.boot_completed" 1
   has "dumpsys user" "RUNNING_LOCKED" || fail "ロック解除前になっていない"
   until_ok 60 "電話が使える" has "getprop gsm.sim.state" "LOADED|READY"
-  sleep 5
+  settle
   call; hangup
-  until_ok 30 "ロック解除前でも警報音" siren
+  until_ok 60 "ロック解除前でも警報音" siren
   until_ok 15 "全画面" screen
   shot locked-boot
   tap 止める
-  until_ok 5 "警報音が止まる" silent
+  until_ok 15 "警報音が止まる" silent
 }
 
 setup
 "part_$PART"
+hardened || fail "フォアグラウンドサービスの外で音声を操作した"
+echo "ok: Android 17 の音声制限に掛かる操作なし"
 echo; echo "すべて通過 (API $SDK $PART)"

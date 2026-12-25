@@ -33,7 +33,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        NightController.sync(this)
+        NightController.sync(this, direct = true)
         UpdateJob.schedule(this)
         render()
     }
@@ -67,7 +67,7 @@ class MainActivity : Activity() {
         val s = store.schedule
         if (s.auto) root.text(if (on) "次の ${hm(s.endMinute)} に切れます" else "次は ${hm(s.startMinute)} に始まります")
         root.button(if (on) "今すぐ OFF にする" else "今すぐ ON にする") {
-            NightController.setManual(this, !on)
+            NightController.setManual(this, !on, direct = true)
             render()
         }
     }
@@ -119,7 +119,7 @@ class MainActivity : Activity() {
                     override fun onStartTrackingTouch(bar: SeekBar) = Unit
                     override fun onStopTrackingTouch(bar: SeekBar) {
                         store.ringPercent = bar.progress * 10
-                        NightController.sync(this@MainActivity, reapplyVolume = true)
+                        NightController.sync(this@MainActivity, direct = true, reapplyVolume = true)
                     }
                 })
             },
@@ -159,7 +159,7 @@ class MainActivity : Activity() {
     // --- 操作 ---
 
     private fun apply() {
-        NightController.sync(this)
+        NightController.sync(this, direct = true)
         render()
     }
 

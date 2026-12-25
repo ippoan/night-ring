@@ -94,9 +94,7 @@ object AlarmController {
     private fun quiet(ctx: Context, store: Store) {
         shownFor = 0
         Timers.cancel(ctx, Timer.ALARM)
-        AlarmService.stop()
-        AlarmActivity.close()
-        Notifications.cancelAlarm(ctx)
+        // サービスを止めた後では音量を変えられない (Android 17 以降)
         store.savedAlarmVolume?.let {
             try {
                 ctx.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
@@ -105,6 +103,9 @@ object AlarmController {
             }
         }
         store.savedAlarmVolume = null
+        AlarmService.stop()
+        AlarmActivity.close()
+        Notifications.cancelAlarm(ctx)
     }
 
     /** 音を止めて、そのまま発信する。 */

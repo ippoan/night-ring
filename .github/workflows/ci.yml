@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34, 36]
+        api: ['30', '34', '36', '37.0']
         part: [night, alarm, boot]
     steps:
       - uses: actions/checkout@v4
