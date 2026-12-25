@@ -43,6 +43,8 @@ class AlarmService : Service() {
         val now = System.currentTimeMillis()
         val step = AlarmController.currentStep(this)
         if (step.sounding) {
+            // 落ちて OS に起動し直されたときは、画面も出し直す
+            AlarmController.showScreen(this, step)
             sound(store)
             handler.postDelayed(tickAgain, (step.untilMs - now).coerceIn(100, TICK_MS))
             // プロセスごと落ちても 1 分以内に鳴り直す

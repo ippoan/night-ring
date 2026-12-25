@@ -51,7 +51,7 @@ setting() { [ "$(adb shell settings get global "$1" | tr -d '\r')" = "$2" ]; }
 
 ringer()   { setting mode_ringer "$1"; } # 1=バイブ 2=音あり
 zen()      { setting zen_mode "$1"; }    # 0=なし 1=優先のみ
-volume()   { has "cmd media_session volume --stream $1 --get" "volume is $2 "; }
+volume()   { [ "$(adb shell settings get system "volume_$1_speaker" | tr -d '\r')" = "$2" ]; } # ring / alarm
 setvol()   { adb shell cmd media_session volume --stream "$1" --set "$2" >/dev/null; }
 siren()    { has "dumpsys audio | grep USAGE_ALARM" "state:started"; }
 silent()   { ! siren; }
@@ -130,16 +130,15 @@ part_night() {
   clock 21:59:50
   until_ok 30 "着信音あり" ringer 2
   until_ok 15 "おやすみモード (優先のみ)" zen 1
-  local max
-  max=$(adb shell cmd media_session volume --stream 2 --get | sed -nE 's/.*range \[[0-9]+\.\.([0-9]+)\].*/\1/p')
-  until_ok 15 "着信音量が最大 ($max)" volume 2 "$max"
+  local max=7
+  until_ok 15 "着信音量が最大 ($max)" volume ring "$max"
   until_ok 15 "問題なしで開始" has "logcat -d -s NightRing" "problems=\[\]"
 
   step "夜間中にバイブへ変えられたら戻す"
   setvol 2 0
   sleep 2
   until_ok 20 "着信音ありへ戻る" ringer 2
-  until_ok 15 "音量も戻る" volume 2 "$max"
+  until_ok 15 "音量も戻る" volume ring "$max"
 
   step "06:00 に自動で終わる"
   clock 05:59:50
@@ -155,11 +154,7 @@ part_night() {
   until_ok 15 "おやすみモードが元に戻る" zen 0
 
   step "元の設定に戻る"
-  # 1 段上げるとバイブが解け、覚えていた音量が見える
-  adb shell cmd media_session volume --stream 2 --adj raise >/dev/null
-  sleep 1
-  volume 2 3 || volume 2 4 || { adb shell cmd media_session volume --stream 2 --get; fail "着信音量が元に戻らない"; }
-  echo "ok: 着信音量"
+  until_ok 15 "着信音量" volume ring 3
 }
 
 part_alarm() {
@@ -190,7 +185,7 @@ part_alarm() {
   tap 止める
   until_ok 15 "警報音が止まる" silent
   until_ok 15 "画面が消える" noscreen
-  until_ok 15 "アラーム音量が元に戻る" volume 4 2
+  until_ok 15 "アラーム音量が元に戻る" volume alarm 2
   never 7 "止めた後の警報音" siren
 
   step "着信中にプロセスが落ちても不在と分かる"
@@ -203,7 +198,7 @@ part_alarm() {
   tap 折り返す
   until_ok 20 "発信中" state 2
   until_ok 15 "警報音が止まる" silent
-  hangup
+  hangup; adb shell input keyevent ENDCALL
   until_ok 15 "通話が終わる" state 0
   never 5 "自分からかけた後の警報音" siren
 
@@ -236,6 +231,9 @@ part_boot() {
 
 setup
 "part_$PART"
+loops=$(adb logcat -d | grep -c 'zen_mode_changed' || true)
+[ "$loops" -lt 30 ] || fail "おやすみモードの切り替えが繰り返されている ($loops 回)"
+echo "ok: おやすみモードの切り替えは $loops 回"
 hardened || fail "フォアグラウンドサービスの外で音声を操作した"
 echo "ok: Android 17 の音声制限に掛かる操作なし"
 echo; echo "すべて通過 (API $SDK $PART)"

@@ -6,26 +6,33 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.media.AudioManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 
 /**
  * 着信モードと音量を変える場所であり、夜間中にバイブへ変えられたらすぐ戻す見張り。着信の検知はしない。
- * RINGER_MODE_CHANGED は Manifest では受けられない。止まっていても 15 分ごとの予約と着信時の確認が補う。
+ * これらの変化は Manifest では受けられない。止まっていても 15 分ごとの予約と着信時の確認が補う。
  */
 class NightService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val check = Runnable { NightController.sync(this) }
     private var lastStartId = 0
+    /** おやすみモード中の着信モードの変化は、設定値でしか分からない。 */
+    private val observer = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) = checkSoon()
+    }
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            // 続けて届くのでまとめる
-            handler.removeCallbacks(check)
-            handler.postDelayed(check, 500)
-        }
+        override fun onReceive(context: Context, intent: Intent) = checkSoon()
+    }
+
+    /** 続けて届くのでまとめる。他のアプリと取り合いになっても、1 秒に 1 回までにとどめる。 */
+    private fun checkSoon() {
+        if (!handler.hasCallbacks(check)) handler.postDelayed(check, 1_000)
     }
 
     override fun onCreate() {
@@ -36,6 +43,7 @@ class NightService : Service() {
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
             addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_CHANGED)
         }
+        contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.MODE_RINGER), false, observer)
         registerReceiver(receiver, filter) // システムだけが送れるブロードキャスト
     }
 
@@ -53,6 +61,7 @@ class NightService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(check)
+        contentResolver.unregisterContentObserver(observer)
         unregisterReceiver(receiver)
         if (instance === this) instance = null
         super.onDestroy()

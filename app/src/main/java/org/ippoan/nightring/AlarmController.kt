@@ -60,7 +60,7 @@ object AlarmController {
         }
     }
 
-    private fun showScreen(ctx: Context, step: AlarmStep) {
+    fun showScreen(ctx: Context, step: AlarmStep) {
         if (shownFor == step.untilMs) return
         shownFor = step.untilMs
         Notifications.alarmScreen(ctx, withSound = false)

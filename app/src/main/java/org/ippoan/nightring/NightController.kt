@@ -8,6 +8,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.service.notification.Condition
 import android.service.notification.ZenPolicy
 import android.util.Log
@@ -114,7 +115,7 @@ object NightController {
     private fun applyRinging(ctx: Context, store: Store, entering: Boolean, reapplyVolume: Boolean) {
         val am = ctx.getSystemService(AudioManager::class.java)
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (store.savedRinger == null) store.savedRinger = am.ringerMode
+        if (store.savedRinger == null) store.savedRinger = ringerMode(ctx)
         guard("filter") {
             if (nm.isNotificationPolicyAccessGranted) {
                 val filter = nm.currentInterruptionFilter
@@ -126,7 +127,7 @@ object NightController {
                 if (blocksCalls(filter)) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
             }
         }
-        val muted = am.ringerMode != AudioManager.RINGER_MODE_NORMAL
+        val muted = ringerMode(ctx) != AudioManager.RINGER_MODE_NORMAL
         guard("ringer") {
             if (muted) am.ringerMode = AudioManager.RINGER_MODE_NORMAL
             // バイブ中は音量が 0 に見えるので、解除した後に読む
@@ -215,6 +216,13 @@ object NightController {
         store.savedRingVolume = null
         store.savedRinger = null
     }
+
+    /**
+     * 実際の着信モード。おやすみモード中の AudioManager.getRingerMode() は、音が鳴る状態でも「無音」と返す。
+     */
+    fun ringerMode(ctx: Context): Int = Settings.Global.getInt(
+        ctx.contentResolver, Settings.Global.MODE_RINGER, ctx.getSystemService(AudioManager::class.java).ringerMode,
+    )
 
     fun blocksCalls(filter: Int) =
         filter == NotificationManager.INTERRUPTION_FILTER_NONE || filter == NotificationManager.INTERRUPTION_FILTER_ALARMS

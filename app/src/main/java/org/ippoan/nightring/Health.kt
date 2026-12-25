@@ -68,7 +68,7 @@ object Health {
     fun ringProblems(ctx: Context): List<String> = buildList {
         val am = ctx.getSystemService(AudioManager::class.java)
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) add("バイブを解除できませんでした")
+        if (NightController.ringerMode(ctx) != AudioManager.RINGER_MODE_NORMAL) add("バイブを解除できませんでした")
         else if (am.getStreamVolume(AudioManager.STREAM_RING) == 0) add("着信音量が 0 です")
         val filter = nm.currentInterruptionFilter
         if (NightController.blocksCalls(filter)) add("おやすみモードが電話を止めています")
