@@ -199,7 +199,7 @@ class MainActivity : Activity() {
                 pickTime(w.endMinute, w.startMinute) { store.wirelessWindow = w.copy(endMinute = it); applyWireless() }
             }
         }
-        root.text("・知らない Wi-Fi では、時間帯の中でも自動では入れません\n・初めてのアクセスポイントでは Android が確認を出します。「常に許可」を選んでください\n・手動で切り替えると、Wi-Fi か時間帯が次に変わるまで保ちます", 13f)
+        root.text("・知らない Wi-Fi では、時間帯の中でも自動では入れません\n・初めてのアクセスポイントでは Android が確認を出します。「常に許可」を選んでください\n・手動で切り替えると、Wi-Fi か時間帯が次に変わるまで保ちます\n・知らない Wi-Fi で手動で入れたものは、自動では切りません", 13f)
     }
 
     private fun applyWireless() {

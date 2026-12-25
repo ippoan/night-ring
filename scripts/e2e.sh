@@ -330,6 +330,8 @@ part_wireless() {
   never 8 "勝手に ON へ戻る" adbwifi 1
   adb shell cmd statusbar click-tile $PKG/.WirelessTileService
   until_ok 15 "ON" adblive
+  reconnect
+  until_ok 30 "手動で入れ直した後も自動で ON" adblive
 
   step "時間帯 (8:00〜20:00)"
   adb shell am start -W -n $PKG/.MainActivity >/dev/null

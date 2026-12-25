@@ -34,6 +34,12 @@ class WirelessTest {
         assertFalse("時間帯の中でも知らない Wi-Fi では入れない", want("cafe", window))
     }
 
+    @Test fun 最後の判断を読む() {
+        assertTrue(wantedByKey(decideWireless(1, true, null, false).first))
+        assertFalse(wantedByKey(decideWireless(1, false, null, false).first))
+        assertFalse(wantedByKey(null))
+    }
+
     @Test fun 変わったときだけ動く() {
         val (k1, a1) = decideWireless(1, true, null, false)
         assertEquals(WirelessAction.TURN_ON, a1)

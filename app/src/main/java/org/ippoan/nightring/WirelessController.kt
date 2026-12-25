@@ -11,6 +11,7 @@ import org.ippoan.nightring.core.WirelessAction
 import org.ippoan.nightring.core.cleanSsid
 import org.ippoan.nightring.core.decideWireless
 import org.ippoan.nightring.core.wantWireless
+import org.ippoan.nightring.core.wantedByKey
 import java.time.ZoneId
 
 /**
@@ -31,9 +32,13 @@ object WirelessController {
 
     fun isOn(ctx: Context) = Settings.Global.getInt(ctx.contentResolver, SETTING, 0) == 1
 
-    /** 手動の切り替え。次に Wi-Fi か時間帯が変わるまで保つ。 */
+    /**
+     * 手動の切り替え。次に Wi-Fi か時間帯が変わるまで保つ。
+     * 自動で入れる条件の中で入れたものは自動と同じ扱いにし、条件を外れたら切る。
+     */
     fun setManual(ctx: Context, on: Boolean) {
-        Store(ctx).wirelessByUs = false
+        val store = Store(ctx)
+        store.wirelessByUs = on && store.wirelessAuto && wantedByKey(store.wirelessKey)
         put(ctx, on)
     }
 
@@ -93,7 +98,7 @@ object WirelessController {
         store.wirelessKey = key
         when (action) {
             WirelessAction.NONE -> Unit
-            WirelessAction.TURN_ON -> if (!isOn(ctx)) store.wirelessByUs = put(ctx, true)
+            WirelessAction.TURN_ON -> store.wirelessByUs = isOn(ctx) || put(ctx, true)
             WirelessAction.TURN_OFF -> { put(ctx, false); store.wirelessByUs = false }
         }
         WirelessTileService.refresh(ctx)

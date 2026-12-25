@@ -21,7 +21,7 @@ enum class WirelessAction { NONE, TURN_ON, TURN_OFF }
  * 接続や時間帯が変わったときだけ動く。変わらない間は手動の切り替えを優先し、上書きしない。
  *
  * @param lastKey 前に判断したときの「接続の番号 + 入れるか」
- * @param byUs 今 ON なのは、このアプリが自動で入れたからか。手動で入れたものは自動では切らない
+ * @param byUs 今 ON なのは、自動で入れる条件の中で入れたからか。条件の外で手動で入れたものは自動では切らない
  */
 fun decideWireless(connection: Long, want: Boolean, lastKey: String?, byUs: Boolean): Pair<String, WirelessAction> {
     val key = "$connection/$want"
@@ -33,3 +33,6 @@ fun decideWireless(connection: Long, want: Boolean, lastKey: String?, byUs: Bool
     }
     return key to action
 }
+
+/** 最後の判断が「入れる」だったか。 */
+fun wantedByKey(key: String?): Boolean = key?.endsWith("/true") == true
