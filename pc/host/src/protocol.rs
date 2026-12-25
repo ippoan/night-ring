@@ -16,6 +16,10 @@ pub enum Request {
     Pair { code: String },
     /// Google の公式から platform-tools を入れる
     InstallAdb,
+    /// 着信履歴を読む
+    Calls { serial: String },
+    /// 発信する
+    Dial { serial: String, number: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -24,6 +28,19 @@ pub struct Device {
     /// device / offline / unauthorized など adb の表記のまま
     pub state: String,
     pub model: Option<String>,
+    /// 本体の番号。無線では serial (IP:ポート) が毎回変わるので、同じ携帯だと分かるようにする
+    pub id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Call {
+    /// 非通知などで番号が無ければ None
+    pub number: Option<String>,
+    pub name: Option<String>,
+    pub kind: &'static str,
+    /// 1970 年からのミリ秒
+    pub date: u64,
+    pub duration: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +62,13 @@ pub enum Reply {
         problems: Vec<String>,
     },
     NoAdb {
+        version: &'static str,
+    },
+    Calls {
+        version: &'static str,
+        calls: Vec<Call>,
+    },
+    Dialed {
         version: &'static str,
     },
     Error {
@@ -79,13 +103,59 @@ pub fn write(w: &mut impl Write, reply: &Reply) -> io::Result<()> {
 
 pub fn parse_request(body: &[u8]) -> Result<Request, String> {
     let req: Request = serde_json::from_slice(body).map_err(|e| format!("読めない依頼です: {e}"))?;
-    if let Request::Pair { code } = &req {
+    match &req {
         // コードは adb の引数になるので、数字 6 桁以外は通さない
-        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-            return Err("ペア設定コードは 6 桁の数字です".into());
+        Request::Pair { code } if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) => {
+            Err("ペア設定コードは 6 桁の数字です".into())
         }
+        Request::Dial { number, .. } if !dialable(number) => Err("この番号には発信できません".into()),
+        _ => Ok(req),
     }
-    Ok(req)
+}
+
+/// 番号は携帯のシェルに渡るので、数字と先頭の + だけを通す。
+/// * と # は転送設定などの操作 (USSD / MMI) になるので通さない。
+pub fn dialable(number: &str) -> bool {
+    let digits = number.strip_prefix('+').unwrap_or(number);
+    (3..=20).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `content query --projection number:type:date:duration:name`。発信 (2) は除く。
+/// 名前には何でも入りうるので最後に置き、残り全部を名前とみなす。
+pub fn parse_calls(out: &str) -> Vec<Call> {
+    out.lines().filter_map(parse_call).collect()
+}
+
+fn parse_call(line: &str) -> Option<Call> {
+    let (_, row) = line.strip_prefix("Row: ")?.split_once(' ')?;
+    let (number, rest) = row.strip_prefix("number=")?.split_once(", type=")?;
+    let (kind, rest) = rest.split_once(", date=")?;
+    let (date, rest) = rest.split_once(", duration=")?;
+    let (duration, name) = rest.split_once(", name=")?;
+    let kind = match kind {
+        "1" => "answered",
+        "2" => return None,
+        "3" => "missed",
+        "4" => "voicemail",
+        "5" => "rejected",
+        "6" => "blocked",
+        "7" => "answered_elsewhere",
+        _ => "other",
+    };
+    let text = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty() && s != "NULL");
+    Some(Call {
+        // 昔の端末は非通知を -1 などの負の数で記録する
+        number: text(number).filter(|n| !n.starts_with('-')),
+        name: text(name),
+        kind,
+        date: date.parse().ok()?,
+        duration: duration.parse().unwrap_or(0),
+    })
+}
+
+/// `am start` の出力。失敗しても終了コードが 0 のことがあるので文面で見る。
+pub fn started(out: &str) -> bool {
+    out.contains("Starting: Intent") && !out.contains("Error") && !out.contains("Exception")
 }
 
 /// `adb devices -l`
@@ -97,7 +167,7 @@ pub fn parse_devices(out: &str) -> Vec<Device> {
             let serial = words.next()?.to_string();
             let state = words.next()?.to_string();
             let model = words.find_map(|w| w.strip_prefix("model:")).map(|m| m.replace('_', " "));
-            Some(Device { serial, state, model })
+            Some(Device { serial, state, model, id: None })
         })
         .collect()
 }
@@ -173,8 +243,13 @@ mod tests {
         assert_eq!(
             parse_devices(out),
             [
-                Device { serial: "192.168.11.49:42479".into(), state: "device".into(), model: Some("Pixel 7a".into()) },
-                Device { serial: "36201JEHN12676".into(), state: "unauthorized".into(), model: None },
+                Device {
+                    serial: "192.168.11.49:42479".into(),
+                    state: "device".into(),
+                    model: Some("Pixel 7a".into()),
+                    id: None
+                },
+                Device { serial: "36201JEHN12676".into(), state: "unauthorized".into(), model: None, id: None },
             ]
         );
         assert_eq!(parse_devices("List of devices attached\n\n"), []);
@@ -196,7 +271,40 @@ mod tests {
     }
 
     #[test]
+    fn 発信できる番号() {
+        for n in ["0312345678", "+81312345678", "110"] {
+            assert!(dialable(n), "{n}");
+        }
+        for n in
+            ["", "+", "12", "*21*09012345678#", "0312345678;reboot", "03 1234", "$(x)", "０３１２３４", "0+312345678"]
+        {
+            assert!(!dialable(n), "{n}");
+            let body = serde_json::json!({ "type": "dial", "serial": "x", "number": n }).to_string();
+            assert!(parse_request(body.as_bytes()).is_err(), "{n}");
+        }
+    }
+
+    #[test]
+    fn 着信履歴を読む() {
+        let out = "Row: 0 number=0312345678, type=3, date=1798168727342, duration=0, name=\r\n\
+            Row: 1 number=0312345678, type=2, date=1798168671559, duration=0, name=発信は出さない\n\
+            Row: 2 number=09000000000, type=1, date=1798018415746, duration=1648, name=山田, name=x, 太郎\n\
+            Row: 3 number=, type=5, date=1798018415000, duration=0, name=NULL\n\
+            Row: 4 number=-1, type=9, date=1798018414000, duration=0, name=NULL\n\
+            名前の途中の改行\nRow: 5 こわれた行\n";
+        let calls = parse_calls(out);
+        assert_eq!(calls.iter().map(|c| c.kind).collect::<Vec<_>>(), ["missed", "answered", "rejected", "other"]);
+        assert_eq!((calls[0].number.as_deref(), calls[0].name.as_deref()), (Some("0312345678"), None));
+        assert_eq!((calls[1].name.as_deref(), calls[1].duration), (Some("山田, name=x, 太郎"), 1648));
+        assert_eq!((&calls[2].number, &calls[2].name, &calls[3].number), (&None, &None, &None));
+        assert_eq!(parse_calls("No result found.\n"), []);
+    }
+
+    #[test]
     fn 結果の文面を読む() {
+        assert!(started("Starting: Intent { act=android.intent.action.CALL dat=tel:xxxxxxxxxx }\n"));
+        assert!(!started("Starting: Intent { }\nError: Activity not started\n"));
+        assert!(!started("java.lang.SecurityException: Permission Denial\n"));
         assert!(connected("connected to 192.168.11.49:42479\n"));
         assert!(connected("already connected to 192.168.11.49:42479\n"));
         assert!(!connected("failed to connect to 192.168.11.49:42479\n"));

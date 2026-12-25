@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::protocol::{self, Device, Service};
+use crate::protocol::{self, Call, Device, Service};
 
 const EXE: &str = if cfg!(windows) { "adb.exe" } else { "adb" };
 const ZIP_URL: &str = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip";
@@ -123,7 +123,45 @@ impl Adb {
     }
 
     pub fn devices(&self) -> Result<Vec<Device>, String> {
-        Ok(protocol::parse_devices(&self.call(&["devices", "-l"], 10)?))
+        let mut devices = protocol::parse_devices(&self.call(&["devices", "-l"], 10)?);
+        for d in devices.iter_mut().filter(|d| d.state == "device") {
+            let id = self.call(&["-s", &d.serial, "shell", "getprop", "ro.serialno"], 5)?;
+            d.id = Some(id.trim().to_string()).filter(|s| !s.is_empty());
+        }
+        Ok(devices)
+    }
+
+    /// 今つながっている携帯でなければ断る。serial は拡張から来る値なので、そのまま引数にしない。
+    fn check(&self, serial: &str) -> Result<(), String> {
+        let devices = protocol::parse_devices(&self.call(&["devices", "-l"], 10)?);
+        if devices.iter().any(|d| d.serial == serial && d.state == "device") {
+            Ok(())
+        } else {
+            Err("この携帯はつながっていません。もう一度つないでください".into())
+        }
+    }
+
+    pub fn calls(&self, serial: &str) -> Result<Vec<Call>, String> {
+        self.check(serial)?;
+        let query = "content query --uri 'content://call_log/calls?limit=100' \
+                     --projection number:type:date:duration:name --sort 'date DESC'";
+        let out = self.call(&["-s", serial, "shell", query], 15)?;
+        if out.contains("Exception") && !out.starts_with("Row: ") {
+            return Err("着信履歴を読めません。携帯のロックを一度解除してください".into());
+        }
+        Ok(protocol::parse_calls(&out))
+    }
+
+    /// `number` は protocol::dialable を通ったものだけが来る。
+    pub fn dial(&self, serial: &str, number: &str) -> Result<(), String> {
+        self.check(serial)?;
+        let command = format!("am start -a android.intent.action.CALL -d tel:{number}");
+        let out = self.call(&["-s", serial, "shell", &command], 15)?;
+        if protocol::started(&out) {
+            Ok(())
+        } else {
+            Err("発信できませんでした。携帯の画面を確かめてください".into())
+        }
     }
 
     /// サーバーを起こした直後は見つかるまで数秒かかるので、見つかるまで待つ。

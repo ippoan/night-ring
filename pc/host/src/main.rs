@@ -1,7 +1,9 @@
 //! adb-connect-host: Chrome 拡張 (extension/) が依頼 1 件ごとに native messaging で起こす。
 //!
-//!   拡張 ──stdin──▶ connect | pair { code } | install_adb        (1 通だけ)
-//!   拡張 ◀─stdout── devices { … } | no_adb | error { message }   (1 通だけ)
+//!   拡張 ──stdin──▶ connect | pair { code } | install_adb | calls { serial } | dial { serial, number }   (1 通だけ)
+//!   拡張 ◀─stdout── devices { … } | no_adb | calls { … } | dialed | error { message }                    (1 通だけ)
+//!
+//! 着信履歴は読んで渡すだけで、ファイルにもログにも残さない。
 //!
 //! stdout には native messaging の枠以外を書かない (ログは stderr)。
 
@@ -41,10 +43,18 @@ fn handle(req: Request) -> Result<Reply, String> {
     }
     let Some(adb) = adb::find() else { return Ok(Reply::NoAdb { version: VERSION }) };
     adb.start_server()?;
-    if let Request::Pair { code } = &req {
-        pair(&adb, code)?;
+    match &req {
+        Request::Calls { serial } => Ok(Reply::Calls { version: VERSION, calls: adb.calls(serial)? }),
+        Request::Dial { serial, number } => {
+            adb.dial(serial, number)?;
+            Ok(Reply::Dialed { version: VERSION })
+        }
+        Request::Pair { code } => {
+            pair(&adb, code)?;
+            connect(&adb)
+        }
+        Request::Connect | Request::InstallAdb => connect(&adb),
     }
-    connect(&adb)
 }
 
 fn pair(adb: &Adb, code: &str) -> Result<(), String> {
@@ -64,7 +74,9 @@ fn pair(adb: &Adb, code: &str) -> Result<(), String> {
 }
 
 fn connect(adb: &Adb) -> Result<Reply, String> {
-    let found = adb.discover(false, Duration::from_secs(6))?;
+    // 眠っている携帯は名乗らないことがある。もうつながっているなら、長くは待たない
+    let ready = adb.devices()?.iter().any(|d| d.state == "device");
+    let found = adb.discover(false, if ready { Duration::from_millis(1500) } else { Duration::from_secs(6) })?;
     let mut problems = Vec::new();
     for s in &found {
         if !adb.connect(&s.address)? {

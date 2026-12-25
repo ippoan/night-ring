@@ -15,7 +15,17 @@
       .ok { color: #2e7d32; font-weight: 600; }
       .ng { color: #d32f2f; font-weight: 600; }
       .sub { font-size: 12px; opacity: 0.75; overflow-wrap: anywhere; }
-      button, input { font: inherit; padding: 6px 10px; }
+      button, input, select { font: inherit; padding: 6px 10px; }
+      #pickers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+      #pickers label { font-size: 12px; }
+      select { width: 100%; }
+      #calls { max-height: 260px; overflow-y: auto; }
+      li.call { padding: 6px 0; border-top: 1px solid #8884; }
+      li.call > button { width: 100%; text-align: left; border: 0; background: none; padding: 2px 0; cursor: pointer; }
+      li.call > button:disabled { cursor: default; }
+      li.call .title { display: block; font-weight: 600; }
+      .confirm { display: flex; gap: 8px; margin-top: 4px; }
+      .confirm .go { background: #2e7d32; color: #fff; border: 0; border-radius: 4px; flex: 1; }
       input { width: 7em; letter-spacing: 0.15em; }
       @media (prefers-color-scheme: dark) { .ok { color: #81c784; } .ng { color: #ef9a9a; } }
     </style>
@@ -25,6 +35,17 @@
     <ul id="devices"></ul>
     <div id="problems"></div>
     <button id="retry" disabled>もう一度つなぐ</button>
+    <section id="phone" hidden>
+      <h2>着信履歴から発信</h2>
+      <p id="need-two" class="sub">履歴を読む携帯と発信する携帯の 2 台をつないでください。</p>
+      <div id="pickers">
+        <label>履歴を読む<select id="from"></select></label>
+        <label>発信する<select id="to"></select></label>
+      </div>
+      <button id="load">着信履歴を読む</button>
+      <p id="call-status" role="status"></p>
+      <ul id="calls"></ul>
+    </section>
     <div id="install" hidden>
       <p>この PC に adb がありません。Google の公式から platform-tools (約 8 MB) を入れます。</p>
       <p class="sub"><a href="https://developer.android.com/tools/releases/platform-tools" target="_blank">利用規約と配布元</a>に同意したうえで押してください。</p>
