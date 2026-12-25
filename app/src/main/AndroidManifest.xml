@@ -93,6 +93,15 @@
                 android:value="Keeps the ringer audible during the night" />
         </service>
         <service
+            android:name=".WirelessService"
+            android:directBootAware="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Turns on wireless debugging when a remembered Wi-Fi network connects" />
+        </service>
+        <service
             android:name=".NightTileService"
             android:directBootAware="true"
             android:exported="true"
@@ -149,7 +158,6 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".TimerReceiver" android:directBootAware="true" android:exported="false" />
-        <receiver android:name=".WifiReceiver" android:directBootAware="true" android:exported="false" />
         <receiver android:name=".ActionReceiver" android:directBootAware="true" android:exported="false" />
         <receiver android:name=".InstallResultReceiver" android:directBootAware="true" android:exported="false" />
     </application>
