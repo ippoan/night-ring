@@ -113,6 +113,21 @@ night_on() {
   adb shell input keyevent HOME
 }
 
+# 混んだエミュレーターでは操作が届かないことがある。効いたかを見て、だめなら押し直す
+retry() { # <説明> <確かめるコマンド (1 語)> <引数> -- <操作...>
+  local what=$1 check=$2 arg=$3 end; shift 4
+  for _ in 1 2 3; do
+    "$@"
+    end=$((SECONDS + 10))
+    while ((SECONDS <= end)); do
+      if "$check" "$arg"; then echo "ok: $what"; return; fi
+      sleep 0.5
+    done
+    echo "押し直す: $what"
+  done
+  fail "$what"
+}
+
 setup() {
   step "準備"
   for _ in 1 2 3; do adb root >/dev/null 2>&1 && break; sleep 3; done
@@ -178,9 +193,9 @@ part_night() {
   adb shell cmd statusbar add-tile $TILE; sleep 3
   setvol 2 4 # 普段の着信音量を 4 にしておく
   until_ok 15 "普段の音量は 4" volume ring 4
-  tile
+  retry "タイルで ON" ringer 2 -- tile
   until_ok 20 "ON で着信音量が最大" volume ring 7
-  tile
+  retry "タイルで OFF" ringer 1 -- tile
   until_ok 20 "OFF でバイブ" ringer 1
   until_ok 15 "おやすみモードが元に戻る" zen 0
 
@@ -189,7 +204,7 @@ part_night() {
   step "利用者が入れたおやすみモードを残す"
   adb shell cmd notification set_dnd priority
   until_ok 15 "おやすみモード ON" zen 1
-  tile
+  retry "タイルで ON" ringer 2 -- tile
   until_ok 20 "着信音量が最大" volume ring 7
   until_ok 15 "着信音あり" ringer 2
   sleep 3
@@ -200,7 +215,7 @@ part_night() {
   until_ok 20 "警報" siren
   adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
   until_ok 15 "警報音が止まる" silent
-  tile
+  retry "タイルで OFF" ringer 1 -- tile
   until_ok 20 "バイブへ戻る" ringer 1
   until_ok 15 "着信音量が 4 に戻る" volume ring 4
   sleep 3
@@ -212,7 +227,7 @@ part_night() {
   adb shell am broadcast -n $PKG/.OtherModeReceiver >/dev/null
   until_ok 15 "別のモードが ON" zen 1
   adb logcat -c
-  tile
+  retry "タイルで ON" ringer 2 -- tile
   until_ok 20 "着信音量が最大" volume ring 7
   until_ok 15 "別のモードを止める" has "logcat -d -s NightRing" "another mode blocks calls"
   until_ok 15 "問題なし" has "logcat -d -s NightRing" "problems=\[\]"
@@ -222,7 +237,7 @@ part_night() {
   hangup
   until_ok 20 "警報" siren
   adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
-  tile
+  retry "タイルで OFF" ringer 1 -- tile
   until_ok 20 "バイブへ戻る" ringer 1
   sleep 3
   until_ok 5 "おやすみモードを手動 ON で固定しない" zen 0
@@ -350,8 +365,7 @@ part_wireless() {
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
 
   step "Wi-Fi を覚えると ON"
-  find_tap "覚えた Wi-Fi で自動的に入れる"
-  until_ok 15 "見張りが動く" watching
+  retry "見張りが動く" watching "" -- find_tap "覚えた Wi-Fi で自動的に入れる"
   never 3 "覚える前に ON" adbwifi 1
   find_tap "この Wi-Fi を覚える"
   # 初めてのアクセスポイントでは OS が確認を出す
