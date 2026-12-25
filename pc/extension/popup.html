@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>スマホにつなぐ</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { width: 320px; margin: 0; padding: 14px; font: 14px/1.6 system-ui, sans-serif; }
+      h1 { font-size: 15px; margin: 0 0 8px; }
+      h2 { font-size: 13px; margin: 14px 0 4px; }
+      p, ol { margin: 4px 0; }
+      ol { padding-left: 1.4em; }
+      ul { list-style: none; margin: 6px 0; padding: 0; }
+      li.device { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid #8884; }
+      .ok { color: #2e7d32; font-weight: 600; }
+      .ng { color: #d32f2f; font-weight: 600; }
+      .sub { font-size: 12px; opacity: 0.75; overflow-wrap: anywhere; }
+      button, input { font: inherit; padding: 6px 10px; }
+      input { width: 7em; letter-spacing: 0.15em; }
+      @media (prefers-color-scheme: dark) { .ok { color: #81c784; } .ng { color: #ef9a9a; } }
+    </style>
+  </head>
+  <body>
+    <h1 id="status" role="status">探しています…</h1>
+    <ul id="devices"></ul>
+    <div id="problems"></div>
+    <button id="retry" disabled>もう一度つなぐ</button>
+    <div id="install" hidden>
+      <p>この PC に adb がありません。Google の公式から platform-tools (約 8 MB) を入れます。</p>
+      <p class="sub"><a href="https://developer.android.com/tools/releases/platform-tools" target="_blank">利用規約と配布元</a>に同意したうえで押してください。</p>
+      <button id="install-button">adb を入れる</button>
+    </div>
+    <details id="pair">
+      <summary>初めての携帯をペア設定する</summary>
+      <ol>
+        <li>携帯の「開発者向けオプション」→「ワイヤレス デバッグ」→「ペア設定コードによるデバイスのペア設定」を開く</li>
+        <li>出た 6 桁のコードを、携帯の画面を開いたまま入れる</li>
+      </ol>
+      <form id="pair-form">
+        <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" placeholder="123456" aria-label="ペア設定コード" required />
+        <button>ペア設定</button>
+      </form>
+    </details>
+    <p class="sub" id="detail"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+# スマホにつなぐ (adb) — PC の道具
+
+Chrome 拡張のアイコンを押すと、ワイヤレスデバッグが ON の携帯を探して `adb connect` する。
+ポート番号は ON になるたびに変わるので、毎回探し直す。Windows 10 以降。
+
+## 入れ方
+
+管理者権限は要らない。
+
+1. [Releases](https://github.com/ippoan/night-ring/releases) の `pc-v…` から `adb-connect.msi` を落として開く (署名していないので警告が出る。「詳細情報」→「実行」)
+2. `chrome://extensions` で「デベロッパー モード」を ON にし、最後の画面で開くフォルダを「パッケージ化されていない拡張機能を読み込む」で選ぶ
+3. 拡張の ID が `ngcpjgdnebmlmcpjmmnllojflfgafpec` であることを確かめ、ツールバーにピン留めする
+4. 初めての携帯は、拡張の小窓の「ペア設定する」に携帯の 6 桁のコードを入れる (PC ごとに 1 回)
+
+PC に adb が無ければ、小窓のボタンで Google の公式から入れられる。既に Android Studio などの adb があれば、それを使う。
+
+## 作り
+
+| 場所 | 役割 |
+|---|---|
+| `extension/` | 小窓。依頼 1 件ごとに host を起こす |
+| `host/` | native messaging の `adb-connect-host` (Rust)。`protocol.rs` が検査と読み取り (テストの対象)、`adb.rs` が adb を呼ぶ |
+| `installer/` | per-user の MSI。`%LOCALAPPDATA%\adb-connect` に入る |
+
+版を上げるときは `host/Cargo.toml` と `extension/manifest.json` を揃える。main に入ると Release (`pc-v<版>`) が出る。

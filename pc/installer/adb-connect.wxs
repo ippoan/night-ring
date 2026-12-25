@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  個人の Windows PC に adb-connect を入れる MSI (installer/build-msi.ps1 が wix 5.0.2 で作る。管理者権限は要らない)。
+    %LOCALAPPDATA%\adb-connect\adb-connect-host.exe                 host
+    %LOCALAPPDATA%\adb-connect\org.ippoan.adb_connect.json          native messaging の manifest (BOM なし。path は隣の exe への相対)
+    %LOCALAPPDATA%\adb-connect\extension\                            拡張 (chrome://extensions で 1 回だけ読み込む)
+    HKCU\Software\Google\Chrome\NativeMessagingHosts\org.ippoan.adb_connect = manifest の場所
+
+  手本は ippoan/ble-presence-pc の installer
+  perUser の部品の KeyPath は HKCU の値 (LocalAppData のファイルは KeyPath にできない)。
+  アンインストールでは util:RemoveFolderEx でフォルダごと消す (後から入れた platform-tools も)。
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="スマホにつなぐ (adb)" Manufacturer="ippoan" Version="$(var.Version)" UpgradeCode="F010B54F-A632-4DB6-A0C0-4C574BDFC718"
+           Scope="perUser" Language="1041" Codepage="932">
+    <SummaryInformation Codepage="932" Description="adb-connect (host と Chrome 拡張)" />
+    <MediaTemplate EmbedCab="yes" />
+    <MajorUpgrade DowngradeErrorMessage="新しい版の adb-connect が入っています。この MSI では入れられません。" />
+
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- アンインストールで消すフォルダ (RemoveFolderEx は CostInitialize より前に読むので、入れたときの値から引く) -->
+    <Property Id="ADBCONNECTDIR">
+      <RegistrySearch Id="AdbConnectDir" Root="HKCU" Key="Software\ippoan\adb-connect" Name="InstallDir" Type="raw" />
+    </Property>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="adb-connect" />
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="Registration" />
+      <ComponentRef Id="HostExe" />
+      <ComponentGroupRef Id="Extension" />
+    </Feature>
+
+    <Component Id="Registration" Directory="INSTALLFOLDER" Guid="4896A3B5-FB43-4F84-8D61-D97DCA99ABB4">
+      <File Id="HostManifest" Source="$(var.HostManifest)" Name="org.ippoan.adb_connect.json" />
+      <RegistryKey Root="HKCU" Key="Software\Google\Chrome\NativeMessagingHosts\org.ippoan.adb_connect" ForceDeleteOnUninstall="yes">
+        <RegistryValue Type="string" Value="[#HostManifest]" KeyPath="yes" />
+      </RegistryKey>
+      <RegistryKey Root="HKCU" Key="Software\ippoan\adb-connect" ForceDeleteOnUninstall="yes">
+        <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
+      </RegistryKey>
+      <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      <util:RemoveFolderEx Id="RemoveAll" On="uninstall" Property="ADBCONNECTDIR" />
+    </Component>
+
+    <Component Id="HostExe" Directory="INSTALLFOLDER" Guid="674183B7-6DB6-4DF0-91E6-C61253E0C97C">
+      <File Id="HostExe" Source="$(var.HostExe)" Name="adb-connect-host.exe" />
+      <RegistryValue Root="HKCU" Key="Software\ippoan\adb-connect\Installed" Name="host" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- 入れ終わりの画面: 拡張の読み込み手順と拡張のフォルダ (選んでコピーできる)。[完了] でそのフォルダを開く -->
+    <SetProperty Id="ADBCONNECT_EXTDIR" After="CostFinalize" Sequence="ui" Value="[INSTALLFOLDER]extension" />
+    <Property Id="WixShellExecTarget" Value="[INSTALLFOLDER]extension" />
+    <Property Id="ADBCONNECT_OPENFOLDER" Value="1" />
+    <CustomAction Id="OpenExtFolder" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
+    <UI Id="AdbConnectUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="WelcomeDlg" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="EndDialog" Value="Return" Order="2" />
+
+      <Dialog Id="AdbConnectExitDlg" Width="370" Height="270" Title="[ProductName] セットアップ">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}adb-connect を入れました" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="最後に Chrome で拡張を 1 回だけ読み込みます" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Steps" Type="Text" X="20" Y="51" Width="330" Height="104" NoPrefix="yes"
+                 Text="1. Chrome で chrome://extensions を開き、右上の「デベロッパー モード」を ON にする&#13;&#10;2. 下の「フォルダを開く」を ON のまま [\[]完了[\]] を押すと拡張のフォルダが開くので、そのフォルダ (extension) を chrome://extensions の画面へドラッグ&amp;ドロップする&#13;&#10;　または「パッケージ化されていない拡張機能を読み込む」で下のフォルダを選ぶ (欄の文字は選んでコピーできる)&#13;&#10;3. 拡張の ID が ngcpjgdnebmlmcpjmmnllojflfgafpec であること" />
+        <Control Id="ExtDirLabel" Type="Text" X="20" Y="156" Width="330" Height="12" NoPrefix="yes" Text="拡張のフォルダ:" />
+        <Control Id="ExtDir" Type="Edit" X="20" Y="169" Width="330" Height="18" Property="ADBCONNECT_EXTDIR" Sunken="yes" />
+        <Control Id="OpenFolder" Type="CheckBox" X="20" Y="196" Width="330" Height="17" Property="ADBCONNECT_OPENFOLDER" CheckBoxValue="1" Text="[\[]完了[\]] でこのフォルダを開く" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUIBack)" />
+        <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIFinish)">
+          <Publish Event="DoAction" Value="OpenExtFolder" Condition="ADBCONNECT_OPENFOLDER = 1" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUICancel)" />
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="AdbConnectExitDlg" OnExit="success" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Package>
+</Wix>

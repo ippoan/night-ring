@@ -1,9 +1,12 @@
 name: CI
 
 on:
+  # pc/ は pc.yml が見る
   pull_request:
+    paths-ignore: ['pc/**', '.github/workflows/pc.yml']
   push:
     branches: [main]
+    paths-ignore: ['pc/**', '.github/workflows/pc.yml']
   # 一部だけを何度も回す入口。公開はしない
   workflow_dispatch:
     inputs:
