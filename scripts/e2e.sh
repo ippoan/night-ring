@@ -56,6 +56,7 @@ volume()   { [ "$(adb shell settings get system "volume_$1_speaker" | tr -d '\r'
 setvol()   { adb shell cmd media_session volume --stream "$1" --set "$2" >/dev/null; }
 siren()    { has "dumpsys audio | grep USAGE_ALARM" "state:started"; }
 silent()   { ! siren; }
+loud()     { volume ring 7; }
 screen()   { has "dumpsys activity activities | grep -E 'ResumedActivity'" "nightring/.AlarmActivity"; }
 noscreen() { ! screen; }
 alarming() { siren && screen; }
@@ -193,7 +194,7 @@ part_night() {
   adb shell cmd statusbar add-tile $TILE; sleep 3
   setvol 2 4 # 普段の着信音量を 4 にしておく
   until_ok 15 "普段の音量は 4" volume ring 4
-  retry "タイルで ON" ringer 2 -- tile
+  retry "タイルで ON" loud "" -- tile
   until_ok 20 "ON で着信音量が最大" volume ring 7
   retry "タイルで OFF" ringer 1 -- tile
   until_ok 20 "OFF でバイブ" ringer 1
@@ -204,7 +205,7 @@ part_night() {
   step "利用者が入れたおやすみモードを残す"
   adb shell cmd notification set_dnd priority
   until_ok 15 "おやすみモード ON" zen 1
-  retry "タイルで ON" ringer 2 -- tile
+  retry "タイルで ON" loud "" -- tile
   until_ok 20 "着信音量が最大" volume ring 7
   until_ok 15 "着信音あり" ringer 2
   sleep 3
@@ -227,7 +228,7 @@ part_night() {
   adb shell am broadcast -n $PKG/.OtherModeReceiver >/dev/null
   until_ok 15 "別のモードが ON" zen 1
   adb logcat -c
-  retry "タイルで ON" ringer 2 -- tile
+  retry "タイルで ON" loud "" -- tile
   until_ok 20 "着信音量が最大" volume ring 7
   until_ok 15 "別のモードを止める" has "logcat -d -s NightRing" "another mode blocks calls"
   until_ok 15 "問題なし" has "logcat -d -s NightRing" "problems=\[\]"
