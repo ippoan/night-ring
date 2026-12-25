@@ -454,7 +454,13 @@ ask() {
   adb shell "CLASSPATH=\$(pm path $DPKG | cut -d: -f2) app_process / $DPKG.Cli '$1' '$2'" | tee "$OUT/ask.txt"
 }
 asked() { [[ $(ask "$1" "$2") == *"$3"* ]] || fail "答えが違う (期待: $3): $(cat "$OUT/ask.txt")"; echo "ok: $3"; }
-end_call() { hangup || true; adb shell input keyevent ENDCALL; until_ok 15 "通話が終わる" state 0; }
+# 通話が無いときの終話キーは、画面を消してしまう
+end_call() {
+  hangup || true; sleep 1
+  state 0 || adb shell input keyevent ENDCALL
+  until_ok 15 "通話が終わる" state 0
+  adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard
+}
 
 pc_dial()  { has "am broadcast -n $PKG/.DialReceiver $1" "$2"; }
 
