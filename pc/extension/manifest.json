@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "スマホにつなぐ (adb)",
+  "version": "0.1.0",
+  "description": "ワイヤレスデバッグが ON の携帯を探して adb connect する。中身は native messaging の adb-connect-host (Rust)",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwO3Sno2NJvt+7OreofG/AGLai38iqZMfookyz++DgTG4vxV/1wOCISP30H49M2xZgv+3NDpm8EC5Ru5JllXp23FmXS8DqJ6JJaNInf9XYtAUGkbq6LioU2urqrbTE5kvkzM0GXykr1SSq0Un4l6s2XcqI7E1CXItvXxndJ5VFlMTb+XpYjrKrisRcm6j7PZtx4UahXnaO1KqDgbw/Wql6Ll+MTkGX3+e+jT1wXlFEQXZxSeUwXaJPteN9EonZ1T6c82CzjkhCKjD9dg6THhwcQzUCC91WFUA7dgJF02e74/rmfnXP12aaFpdrbV222Fyqhcal985SHXYZRSoX4WjLQIDAQAB",
+  "permissions": ["nativeMessaging"],
+  "action": { "default_popup": "popup.html", "default_title": "スマホにつなぐ (adb)" },
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }
+}

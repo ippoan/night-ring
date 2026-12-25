@@ -1,0 +1,10 @@
+# 拡張のボタンで、ワイヤレスデバッグ中の携帯に adb connect する (Windows 用)。
+[workspace]
+members = ["host"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
