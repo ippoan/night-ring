@@ -3,8 +3,11 @@ package org.ippoan.nightring
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import org.ippoan.nightring.core.WirelessAction
@@ -33,6 +36,26 @@ object WirelessController {
     fun isOn(ctx: Context) = Settings.Global.getInt(ctx.contentResolver, SETTING, 0) == 1
 
     /**
+     * 設定の画面・OS の確認・自動切替など、どこで変わっても知らせる。
+     * @return 見るのをやめる操作
+     */
+    fun observe(ctx: Context, onChange: () -> Unit): () -> Unit {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                WirelessProbe.check(ctx)
+                onChange()
+            }
+        }
+        ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false, observer)
+        WirelessProbe.listeners.add(onChange)
+        WirelessProbe.check(ctx)
+        return {
+            ctx.contentResolver.unregisterContentObserver(observer)
+            WirelessProbe.listeners.remove(onChange)
+        }
+    }
+
+    /**
      * 手動の切り替え。次に Wi-Fi か時間帯が変わるまで保つ。
      * 自動で入れる条件の中で入れたものは自動と同じ扱いにし、条件を外れたら切る。
      */
@@ -40,6 +63,27 @@ object WirelessController {
         val store = Store(ctx)
         store.wirelessByUs = on && store.wirelessAuto && wantedByKey(store.wirelessKey)
         put(ctx, on)
+    }
+
+    /** 前に自動で入れ直した接続。直らないものを、何度も入れ直さない */
+    private var revivedFor = -1L
+
+    /** 待ち受けの止まったワイヤレスデバッグを、自動で入れる条件の中なら、つながるたびに 1 回だけ入れ直す。 */
+    fun revive(ctx: Context) {
+        val store = Store(ctx)
+        if (!store.wirelessAuto || !wantedByKey(store.wirelessKey) || revivedFor == store.wirelessConnection) return
+        revivedFor = store.wirelessConnection
+        restart(ctx)
+    }
+
+    /** 切って、入れ直す。 */
+    fun restart(ctx: Context) {
+        Log.i(TAG, "wireless debugging restart")
+        if (!put(ctx, false)) return
+        Handler(Looper.getMainLooper()).postDelayed({
+            setManual(ctx, true)
+            WirelessProbe.check(ctx, 5_000)
+        }, 2_000)
     }
 
     private fun put(ctx: Context, on: Boolean): Boolean = try {
@@ -102,5 +146,6 @@ object WirelessController {
             WirelessAction.TURN_OFF -> { put(ctx, false); store.wirelessByUs = false }
         }
         WirelessTileService.refresh(ctx)
+        if (connection != null) WirelessProbe.check(ctx, 10_000)
     }
 }

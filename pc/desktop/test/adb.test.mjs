@@ -62,6 +62,35 @@ test('adb が自分でつないだ携帯も待つ', async () => {
   assert.deepEqual([r.devices.length, r.devices[0].id, r.problems.length], [1, 'S1', 0])
 })
 
+test('残った古い接続は切り、つなぎ直す', async () => {
+  const state = { '192.168.0.5:4000': 'offline', 'adb-A (2)._adb-tls-connect._tcp': 'offline', USB1: 'offline' }
+  const adb = new Adb(async (_, args) => {
+    if (args[0] === 'mdns') return 'adb-A _adb-tls-connect._tcp 192.168.0.5:4000'
+    if (args[0] === 'devices') return Object.entries(state).map(([s, v]) => `${s} ${v} model:Pixel_7a`).join('\n')
+    if (args[0] === 'disconnect') delete state[args[1]]
+    if (args[0] === 'connect') { state[args[1]] ??= 'device'; return `already connected to ${args[1]}` }
+    return args.includes('getprop') ? 'S1\n' : ''
+  }, 'adb')
+  const r = await adb.connect()
+  assert.deepEqual(r.devices.map((d) => [d.serial, d.state]), [['USB1', 'offline'], ['192.168.0.5:4000', 'device']])
+})
+
+test('不具合の情報。携帯が無くても PC の側は集め、着信履歴は読まない', async () => {
+  const sent = []
+  const adb = new Adb(async (_, args) => { sent.push(args.join(' ')); if (args[0] === 'version') throw new Error('だめ'); return 'x' }, 'adb')
+  assert.match(await adb.report(null), /\$ version\nだめ/)
+  assert.equal(sent.length, 3)
+  await adb.report('S')
+  assert.ok(sent.length > 6 && !sent.some((s) => s.includes('call_log')))
+})
+
+test('画面の写しを PNG に戻す', async () => {
+  const adb = (out) => new Adb(async () => out, 'adb')
+  const blob = await adb('iVBORw0K\r\nGgo=\n').screen('S')
+  assert.deepEqual([blob.type, blob.size], ['image/png', 8])
+  await assert.rejects(adb('error: closed').screen('S'), /取れません/)
+})
+
 test('QR を読んだ携帯だけとペア設定する', async () => {
   const qr = pairingQr()
   assert.match(qr.text, /^WIFI:T:ADB;S:studio-\w{10};P:\w{12};;$/)

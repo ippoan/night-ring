@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -15,9 +16,12 @@ import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 import android.provider.Settings.ACTION_SETTINGS
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import org.ippoan.nightdial.Dial
 
 class MainActivity : Activity() {
@@ -73,12 +77,17 @@ class MainActivity : Activity() {
             button("電池の最適化から外す") { open(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)) }
         }
 
-        text("登録コード", 18f, bold = true)
-        text(Dial.showCode(Settings(this).code), 24f, bold = true).apply {
+        val code = Settings(this).code
+        text("登録用の QR", 18f, bold = true)
+        root.addView(ImageView(this).apply {
+            setImageBitmap(qr(Dial.qrText(code), dp(220)))
+            contentDescription = "登録用の QR コード"
+        }, LinearLayout.LayoutParams(dp(220), dp(220)))
+        text(Dial.showCode(code), 18f, bold = true).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setTextIsSelectable(true)
         }
-        text("「夜間着信」アプリの「着信履歴から発信」に入れてください。このコードを知っている人は、同じ Wi-Fi からこの携帯で電話をかけられます。")
+        text("「夜間着信」アプリの「着信履歴から発信」→「QR を読み取る」で読んでください。読めないときは、上の 16 文字を入れます。この QR かコードを知っている人は、同じ Wi-Fi からこの携帯で電話をかけられます。")
         button("コードを作り直す") {
             AlertDialog.Builder(this).setMessage("今のコードは使えなくなり、頼む側で登録し直しになります。")
                 .setPositiveButton("作り直す") { _, _ -> Settings(this).renew(); render() }
@@ -89,6 +98,13 @@ class MainActivity : Activity() {
         button("新しい版をダウンロード") { open(Intent(Intent.ACTION_VIEW, Uri.parse(APK_URL))) }
         scroll.removeAllViews()
         scroll.addView(root)
+    }
+
+    /** 暗い配色の画面でも読めるよう、白い余白ごと描く。 */
+    private fun qr(text: String, size: Int): Bitmap {
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
+        val pixels = IntArray(size * size) { if (m.get(it % size, it / size)) Color.BLACK else Color.WHITE }
+        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.RGB_565)
     }
 
     private fun open(intent: Intent) = try {

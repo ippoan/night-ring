@@ -352,7 +352,7 @@ adblive() {
 watching() { has "dumpsys activity services $PKG" "WirelessService"; }
 ssid()    { has "cmd wifi status" "SSID: \"AndroidWifi\""; }
 # 画面に見えるまで下へ送ってから押す
-find_tap() {
+find_text() { # 見える所まで画面を送る
   local size y last=
   size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
   for _ in $(seq 24); do
@@ -362,7 +362,7 @@ find_tap() {
     # Android 11 は画面の外の部品を位置 0 で返す
     if [ -n "$y" ] && ((y > 0 && y < ${size#*x} * 85 / 100)); then
       # まだ動いている間に押すと、止める操作になって空振りする
-      if [ "$y" = "$last" ]; then tap "$1"; return; fi
+      [ "$y" = "$last" ] && return
       last=$y; sleep 1; continue
     fi
     adb shell input swipe $((${size%x*} / 2)) $((${size#*x} * 6 / 10)) $((${size%x*} / 2)) $((${size#*x} * 4 / 10)) 400
@@ -370,6 +370,7 @@ find_tap() {
   done
   fail "見つからない: $1"
 }
+find_tap() { find_text "$1"; tap "$1"; }
 reconnect() {
   adb shell svc wifi disable
   until_ok 20 "Wi-Fi が切れると OFF" adbwifi 0
@@ -412,6 +413,17 @@ part_wireless() {
   until_ok 15 "接続を受けられる" adblive
   reconnect
   until_ok 30 "手動で入れ直した後も自動で ON" adblive
+
+  step "他で切り替えても、開いたままの画面の表示が追いつく"
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  find_text "ワイヤレスデバッグを切る"
+  # 自分の待ち受けを探せないと、止まったことにも気づけない
+  until_ok 60 "待ち受けを見つける" has "logcat -d -s NightRing" "wireless listening: true"
+  adb shell settings put global adb_wifi_enabled 0
+  until_ok 10 "OFF の表示" ui_has "ワイヤレスデバッグを入れる"
+  adb shell settings put global adb_wifi_enabled 1
+  until_ok 10 "ON の表示" ui_has "ワイヤレスデバッグを切る"
+  until_ok 15 "接続を受けられる" adblive
 
   step "時間帯 (8:00〜20:00)"
   adb shell am start -W -n $PKG/.MainActivity >/dev/null

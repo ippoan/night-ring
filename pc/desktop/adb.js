@@ -122,10 +122,14 @@ export class Adb {
     }
     if (!found.length && !(await ready()) && this.own.length) problems.push(`この PC のアドレス: ${this.own.join('、')}`)
     let devices = await this.devices()
-    // ポートは ON にするたびに変わり、前のポートの接続が offline で残る
-    const stale = devices.filter((d) => d.state === 'offline' && d.serial.includes(':') && !found.some((s) => s.address === d.serial))
+    // 携帯が Wi-Fi を離れたりポートが変わったりすると、前の接続が offline で残る。
+    // 残ったままだと、つなぎ直しも「already connected」で済まされる。一度切ってからつなぐ
+    const stale = devices.filter((d) => d.state === 'offline' && /:\d+$|\._adb-tls-connect\._tcp\.?$/.test(d.serial))
     for (const d of stale) await this.call(['disconnect', d.serial], 5_000)
-    if (stale.length) devices = await this.devices()
+    if (stale.length) {
+      for (const s of found) await this.call(['connect', s.address], 12_000)
+      devices = await this.devices()
+    }
     return { type: 'devices', adb: this.path, devices, found: found.length, problems }
   }
 
@@ -163,6 +167,35 @@ export class Adb {
     const error = callsError(out)
     if (error) throw new Error(error)
     return parseCalls(out)
+  }
+
+  /** 不具合を見るための情報。着信履歴は含めない。携帯につながらなくても、PC の側だけで答える。 */
+  async report(serial) {
+    const parts = [['devices', '-l'], ['mdns', 'services'], ['version']]
+    const shell = [
+      'getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.fingerprint',
+      'settings get global adb_wifi_enabled; getprop service.adb.tls.port',
+      'dumpsys package org.ippoan.nightring | grep -E "versionName|WRITE_SECURE_SETTINGS"',
+      'dumpsys activity services org.ippoan.nightring | grep -E "ServiceRecord|isForeground"',
+      'ip addr show wlan0',
+      `am broadcast -n ${RECEIVER}`,
+      'logcat -d -v time -t 1500 -s NightRing AdbDebuggingManager',
+    ]
+    if (serial) parts.push(...shell.map((c) => ['-s', serial, 'shell', c]))
+    let text = ''
+    for (const args of parts) {
+      const out = await this.call(args, 20_000).catch((e) => e.message)
+      text += `$ ${args.at(-1)}\n${out.trim().slice(-60_000)}\n\n`
+    }
+    return text
+  }
+
+  /** 携帯の画面の写し (PNG)。出力は文字として届くので、base64 で受け取る。 */
+  async screen(serial) {
+    const out = await this.call(['-s', serial, 'exec-out', 'screencap -p | base64'], 30_000)
+    const text = out.replace(/\s/g, '')
+    if (!text.startsWith('iVBOR')) throw new Error('画面の写しを取れませんでした')
+    return new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], { type: 'image/png' })
   }
 
   /** 登録してある発信係の名前。未登録なら null */

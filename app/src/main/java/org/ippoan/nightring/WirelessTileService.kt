@@ -5,13 +5,27 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
 class WirelessTileService : TileService() {
-    override fun onStartListening() = render()
+    private var unobserve: (() -> Unit)? = null
+
+    override fun onStartListening() {
+        unobserve?.invoke()
+        unobserve = WirelessController.observe(this, ::render)
+        render()
+    }
+
+    override fun onStopListening() {
+        unobserve?.invoke()
+        unobserve = null
+    }
+
+    override fun onDestroy() {
+        onStopListening()
+        super.onDestroy()
+    }
 
     override fun onClick() {
         // ロックしたままの他人に、デバッグを入れさせない
@@ -22,8 +36,6 @@ class WirelessTileService : TileService() {
         if (!WirelessController.supported || !WirelessController.granted(this)) return openApp()
         WirelessController.setManual(this, !WirelessController.isOn(this))
         render()
-        // 知らないアクセスポイントでは OS が確認を出し、いったん OFF に戻す
-        Handler(Looper.getMainLooper()).postDelayed({ render() }, 1_000)
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
@@ -38,7 +50,7 @@ class WirelessTileService : TileService() {
         val tile = qsTile ?: return
         val on = WirelessController.isOn(this)
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = if (!WirelessController.granted(this)) "許可が必要" else if (on) "ON" else "OFF"
+        tile.subtitle = if (!WirelessController.granted(this)) "許可が必要" else if (on && WirelessProbe.dead) "止まっています" else if (on) "ON" else "OFF"
         tile.updateTile()
     }
 

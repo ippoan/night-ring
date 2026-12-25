@@ -137,6 +137,10 @@ class Store(context: Context) {
     var wirelessKey: String?
         get() = p.getString("wirelessKey", null)
         set(v) = edit { putString("wirelessKey", v) }
+    /** この携帯で、自分の待ち受けを見つけられたことがある */
+    var wirelessSeen: Boolean
+        get() = p.getBoolean("wirelessSeen", false)
+        set(v) = edit { putBoolean("wirelessSeen", v) }
     var wirelessByUs: Boolean
         get() = p.getBoolean("wirelessByUs", false)
         set(v) = edit { putBoolean("wirelessByUs", v) }

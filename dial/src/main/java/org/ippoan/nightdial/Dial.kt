@@ -109,6 +109,14 @@ object Dial {
 
     fun validCode(code: String): Boolean = normalizeCode(code).let { c -> c.length == CODE_LENGTH && c.all { it in LETTERS } }
 
+    private const val QR = "NIGHTDIAL:"
+
+    /** 発信係の画面に出す QR の中身。英大文字と数字だけなので、粗い QR で済む */
+    fun qrText(code: String): String = QR + normalizeCode(code)
+
+    /** 読んだ QR の登録コード。発信係の QR でなければ null */
+    fun codeFromQr(text: String?): String? = text?.takeIf { it.startsWith(QR) }?.removePrefix(QR)?.takeIf(::validCode)
+
     /** * と # は転送設定などの操作になるので通さない。 */
     fun dialable(number: String?): Boolean = number != null && Regex("\\+?[0-9]{3,20}").matches(number)
 }

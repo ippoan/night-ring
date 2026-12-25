@@ -33,7 +33,7 @@ ul{list-style:none;margin:0;padding:0}
 #qr-box{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin-top:12px}h2{font-size:18px;margin:20px 0 4px}
 a{color:var(--go)}#apps li{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin:16px 0}#apps li p{flex:1 1 260px;margin:0}
 details{margin-top:28px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
-form{display:flex;flex-wrap:wrap;gap:8px}#code{width:9em;letter-spacing:.15em}
+#report-screen{min-height:0;margin-right:8px}form{display:flex;flex-wrap:wrap;gap:8px}#code{width:9em;letter-spacing:.15em}
 </style>
 </head>
 <body>
@@ -57,9 +57,15 @@ form{display:flex;flex-wrap:wrap;gap:8px}#code{width:9em;letter-spacing:.15em}
     <summary>携帯に入れるアプリ</summary>
     <p>携帯のカメラで QR を読むか、携帯でリンクを開きます。</p>
     <ul>
-      <li><canvas role="img" aria-label="発信係の QR コード"></canvas><p><b>発信係</b><br>発信する携帯に入れます (Android 8 以上)。出てくる登録コードを、夜間着信の「着信履歴から発信」に入れます。<br><a href="https://ippoan.github.io/night-ring/night-dialer.apk">night-dialer.apk</a></p></li>
+      <li><canvas role="img" aria-label="発信係の QR コード"></canvas><p><b>発信係</b><br>発信する携帯に入れます (Android 8 以上)。出てくる QR を、夜間着信の「着信履歴から発信」→「QR を読み取る」で読みます。<br><a href="https://ippoan.github.io/night-ring/night-dialer.apk">night-dialer.apk</a></p></li>
       <li><canvas role="img" aria-label="夜間着信の QR コード"></canvas><p><b>夜間着信</b><br>着信履歴を読む携帯に入れます (Android 10 以上)。入っていれば、アプリの「更新」→「今すぐ確認」で新しくなります。<br><a href="https://ippoan.github.io/night-ring/night-ring.apk">night-ring.apk</a></p></li>
     </ul>
+  </details>
+  <details id="report">
+    <summary>うまく動かないとき、状態を Claude に送る</summary>
+    <p>携帯の設定値、夜間着信アプリのログ、<b>今の携帯の画面の写し</b>を、このページの保存場所 (claude.ai) に入れます。着信履歴は一覧としては送りませんが、画面に出ていれば写ります。見られたくないものは閉じてから押してください。</p>
+    <label><input type="checkbox" id="report-screen" checked> 画面の写しも送る</label>
+    <p><button id="report-send">状態を送る</button> <button id="report-clear">送ったものを全部消す</button></p>
   </details>
   <details id="pair" hidden>
     <summary>初めての携帯をペア設定する</summary>

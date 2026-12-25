@@ -68,6 +68,11 @@ class DialTest {
         }
     }
 
+    @Test fun QRで登録コードを渡す() {
+        assertEquals(code, Dial.codeFromQr(Dial.qrText(code)))
+        for (bad in listOf(null, "", code, "https://example.com/", "NIGHTDIAL:ABCD")) assertNull(bad, Dial.codeFromQr(bad))
+    }
+
     @Test fun 登録コード() {
         assertTrue(Dial.validCode(code))
         assertTrue(Dial.validCode(Dial.showCode(code)))
