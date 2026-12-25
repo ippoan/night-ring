@@ -36,6 +36,16 @@ class AlarmActivity : Activity() {
         render()
     }
 
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         current = this
@@ -89,9 +99,15 @@ class AlarmActivity : Activity() {
 
     companion object {
         private var current: AlarmActivity? = null
+        var visible = false
+            private set
 
         fun close() {
             current?.finishAndRemoveTask()
+        }
+
+        fun refresh() {
+            current?.render()
         }
 
         fun intent(ctx: Context): Intent = Intent(ctx, AlarmActivity::class.java)

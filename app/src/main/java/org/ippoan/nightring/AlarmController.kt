@@ -1,13 +1,11 @@
 package org.ippoan.nightring
 
 import android.Manifest
-import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
-import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.util.Log
@@ -19,15 +17,26 @@ import org.ippoan.nightring.core.PhoneState
 /** 警報の開始・停止・引っ込め。状態は Store にあり、プロセスが落ちても続きから鳴らせる。 */
 object AlarmController {
     private const val RETRY_MS = 5_000L
+    private const val FAST_ATTEMPTS = 5
+    private const val SLOW_EVERY = 7
 
-    /** 全画面を出し終えた鳴動区間。同じ区間で何度も出さない。 */
+    /** 今の鳴動区間 (終わりの時刻) と、その間に画面を出そうとした回数。 */
     private var shownFor = 0L
+    private var attempts = 0
 
     fun start(ctx: Context, number: String?, test: Boolean) {
         Log.i(TAG, "alarm start test=$test")
         Store(ctx).setAlarm(System.currentTimeMillis(), number, test)
         shownFor = 0
         resume(ctx)
+    }
+
+    fun setNumber(ctx: Context, number: String) {
+        val store = Store(ctx)
+        val suspended = store.alarmSuspended
+        store.setAlarm(store.alarmStartedAt, number, test = false)
+        store.alarmSuspended = suspended
+        AlarmActivity.refresh()
     }
 
     fun currentStep(ctx: Context): AlarmStep {
@@ -60,14 +69,22 @@ object AlarmController {
         }
     }
 
-    private fun showScreen(ctx: Context, step: AlarmStep) {
-        if (shownFor == step.untilMs) return
-        shownFor = step.untilMs
-        Notifications.alarmScreen(ctx, withSound = false)
-        // 使用中の端末では全画面通知が小さな通知になる。許可があれば画面を直接開く
-        val inUse = ctx.getSystemService(PowerManager::class.java).isInteractive &&
-            !ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        if (inUse && Settings.canDrawOverlays(ctx)) {
+    /**
+     * 画面が見えるまで、呼ばれるたびに出し直す (AlarmService が数秒おきに呼ぶ)。
+     * 電話アプリの着信画面が閉じる瞬間に重なると、OS が全画面の要求を捨てることがある。
+     */
+    fun showScreen(ctx: Context, step: AlarmStep) {
+        if (shownFor != step.untilMs) {
+            shownFor = step.untilMs
+            attempts = 0
+        } else if (AlarmActivity.visible || (attempts >= FAST_ATTEMPTS && attempts % SLOW_EVERY != 0)) {
+            attempts++
+            return
+        }
+        attempts++
+        Notifications.alarmScreen(ctx, withSound = Notifications.alarmHasSound)
+        // 端末の使用中は全画面通知が小さな通知になる。許可があれば画面を直接開く
+        if (Settings.canDrawOverlays(ctx)) {
             try {
                 ctx.startActivity(AlarmActivity.intent(ctx))
             } catch (e: RuntimeException) {
@@ -94,9 +111,7 @@ object AlarmController {
     private fun quiet(ctx: Context, store: Store) {
         shownFor = 0
         Timers.cancel(ctx, Timer.ALARM)
-        AlarmService.stop()
-        AlarmActivity.close()
-        Notifications.cancelAlarm(ctx)
+        // サービスを止めた後では音量を変えられない (Android 17 以降)
         store.savedAlarmVolume?.let {
             try {
                 ctx.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
@@ -105,6 +120,9 @@ object AlarmController {
             }
         }
         store.savedAlarmVolume = null
+        AlarmService.stop()
+        AlarmActivity.close()
+        Notifications.cancelAlarm(ctx)
     }
 
     /** 音を止めて、そのまま発信する。 */

@@ -8,6 +8,9 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.service.notification.Condition
 import android.service.notification.ZenPolicy
 import android.util.Log
@@ -28,6 +31,9 @@ import java.time.ZoneId
 object NightController {
     private const val CHECK_MS = 15 * 60_000L
     private const val POSTPONE_MS = 60_000L
+    const val SETTLE_MS = 2_000L
+    private val handler = Handler(Looper.getMainLooper())
+    private const val VOLUME_PROBLEM = "着信音量を上げられませんでした"
     private val CONDITION: Uri = Uri.parse("condition://org.ippoan.nightring/night")
     private const val CATEGORIES = Policy.PRIORITY_CATEGORY_CALLS or Policy.PRIORITY_CATEGORY_REPEAT_CALLERS or
         Policy.PRIORITY_CATEGORY_ALARMS or Policy.PRIORITY_CATEGORY_MEDIA
@@ -37,40 +43,57 @@ object NightController {
         return s.schedule.isOn(System.currentTimeMillis(), ZoneId.systemDefault(), s.manual)
     }
 
-    fun setManual(ctx: Context, on: Boolean) {
+    fun setManual(ctx: Context, on: Boolean, direct: Boolean = false) {
         Store(ctx).manual = ManualSwitch(on, System.currentTimeMillis())
-        sync(ctx)
+        sync(ctx, direct)
     }
 
-    /** あるべき状態に合わせる。何度呼んでもよい。 */
-    fun sync(ctx: Context, reapplyVolume: Boolean = false) {
+    /**
+     * あるべき状態に合わせる。何度呼んでもよい。
+     *
+     * Android 17 以降、フォアグラウンドサービスが動いていないと音量の変更が黙って無視される。
+     * そのため実際の変更 (apply) は NightService を起動し、その中で行う。
+     *
+     * @param direct アプリの画面が見えているので、その場でも変更する (画面にすぐ結果を出すため)
+     */
+    fun sync(ctx: Context, direct: Boolean = false, reapplyVolume: Boolean = false) {
         val store = Store(ctx)
+        val on = isOn(ctx)
         val now = System.currentTimeMillis()
+        schedule(ctx, store, now, if (on) now + CHECK_MS else null)
+        if (on || store.nightApplied) {
+            val later = NightService.start(ctx)
+            // 起動できなくても、変えられるだけ変える。変えられなければ警告が出る
+            if (!later || direct) apply(ctx, reapplyVolume)
+        }
+        NightTileService.refresh(ctx)
+    }
+
+    fun apply(ctx: Context, reapplyVolume: Boolean = false) {
+        val store = Store(ctx)
         Notifications.ensureChannels(ctx)
         if (isOn(ctx)) {
             val entering = !store.nightApplied
-            applyRinging(ctx, store, entering || reapplyVolume)
+            applyRinging(ctx, store, entering, reapplyVolume)
             store.nightApplied = true
-            report(ctx, store, entering)
-            NightService.start(ctx)
-            schedule(ctx, store, now, now + CHECK_MS)
-        } else {
-            if (store.nightApplied) {
-                if (CallHandler.currentState(ctx) == PhoneState.RINGING) {
-                    // 鳴っている最中にバイブへ戻すと着信音が消える
-                    Timers.set(ctx, Timer.NIGHT, now + POSTPONE_MS)
-                    return
-                }
-                restore(ctx, store)
-                store.nightApplied = false
-                store.lastWarning = ""
-                Notifications.cancelNight(ctx)
-                Log.i(TAG, "night off")
-            }
-            NightService.stop()
-            schedule(ctx, store, now, null)
+            // OS への反映に少しかかるので、待ってから実際の値を確かめる
+            val app = ctx.applicationContext
+            handler.postDelayed({ if (isOn(app)) report(app, Store(app), entering) }, SETTLE_MS)
+            return
         }
-        NightTileService.refresh(ctx)
+        if (store.nightApplied) {
+            if (CallHandler.currentState(ctx) == PhoneState.RINGING) {
+                // 鳴っている最中にバイブへ戻すと着信音が消える
+                Timers.set(ctx, Timer.NIGHT, System.currentTimeMillis() + POSTPONE_MS)
+                return
+            }
+            restore(ctx, store)
+            store.nightApplied = false
+            store.lastWarning = ""
+            Notifications.cancelNight(ctx)
+            Log.i(TAG, "night off")
+        }
+        NightService.stop()
     }
 
     private fun schedule(ctx: Context, store: Store, now: Long, check: Long?) {
@@ -79,7 +102,12 @@ object NightController {
     }
 
     private fun report(ctx: Context, store: Store, entering: Boolean) {
-        val problems = (Health.ringProblems(ctx) + Health.items(ctx).filter { it.required && !it.ok }.map { it.title })
+        val am = ctx.getSystemService(AudioManager::class.java)
+        // 利用者が後から下げた分は警告しない。上げられなかったときは、直るまで警告を残す
+        val quiet = (entering || VOLUME_PROBLEM in store.lastWarning) &&
+            am.getStreamVolume(AudioManager.STREAM_RING) < nightVolume(am, store)
+        val problems = (Health.ringProblems(ctx) + (if (quiet) listOf(VOLUME_PROBLEM) else emptyList()) +
+            Health.items(ctx).filter { it.required && !it.ok }.map { it.title })
         val text = problems.joinToString("\n") { "・$it" }
         if (entering) Log.i(TAG, "night on, problems=$problems")
         if (text.isNotEmpty()) {
@@ -90,18 +118,38 @@ object NightController {
         store.lastWarning = text
     }
 
-    private fun applyRinging(ctx: Context, store: Store, setVolume: Boolean) {
-        guard("dnd") { applyDnd(ctx, store) }
+    private fun applyRinging(ctx: Context, store: Store, entering: Boolean, reapplyVolume: Boolean) {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (store.savedRinger == null) store.savedRinger = ringerMode(ctx)
+        guard("filter") {
+            if (nm.isNotificationPolicyAccessGranted) {
+                val filter = nm.currentInterruptionFilter
+                if (store.savedPolicy == null) {
+                    store.savedFilter = filter
+                    store.savedPolicy = nm.notificationPolicy
+                }
+                // 「すべて無音」「アラームのみ」では電話が鳴らない
+                if (blocksCalls(filter)) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            }
+        }
+        val muted = ringerMode(ctx) != AudioManager.RINGER_MODE_NORMAL
         guard("ringer") {
-            val am = ctx.getSystemService(AudioManager::class.java)
-            val muted = am.ringerMode != AudioManager.RINGER_MODE_NORMAL
-            if (store.savedRinger == null) store.savedRinger = am.ringerMode
             if (muted) am.ringerMode = AudioManager.RINGER_MODE_NORMAL
             // バイブ中は音量が 0 に見えるので、解除した後に読む
             val volume = am.getStreamVolume(AudioManager.STREAM_RING)
             if (store.savedRingVolume == null) store.savedRingVolume = volume
-            if (setVolume || muted || volume == 0) {
+            if (entering || reapplyVolume || muted || volume == 0) {
                 am.setStreamVolume(AudioManager.STREAM_RING, nightVolume(am, store), 0)
+            }
+        }
+        // バイブを解除すると OS がおやすみモードを切ることがあるので、必ずその後に行う
+        guard("dnd") {
+            if (nm.isNotificationPolicyAccessGranted) {
+                allowAllCalls(nm)
+                // 切られたルールは、いったん止めないと再び有効にならない
+                if (entering || muted) setRule(ctx, nm, store, false)
+                setRule(ctx, nm, store, true)
             }
         }
     }
@@ -111,28 +159,17 @@ object NightController {
         return (max * store.ringPercent / 100).coerceIn(1, max)
     }
 
-    private fun applyDnd(ctx: Context, store: Store) {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (!nm.isNotificationPolicyAccessGranted) return
-        val filter = nm.currentInterruptionFilter
+    private fun allowAllCalls(nm: NotificationManager) {
         val policy = nm.notificationPolicy
-        if (store.savedPolicy == null) {
-            store.savedFilter = filter
-            store.savedPolicy = policy
-        }
-        // 「すべて無音」「アラームのみ」では電話が鳴らない
-        if (blocksCalls(filter)) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-        if (!allowsAllCalls(policy)) {
-            nm.notificationPolicy =
-                if (Build.VERSION.SDK_INT >= 30) Policy(
-                    policy.priorityCategories or CATEGORIES, Policy.PRIORITY_SENDERS_ANY, policy.priorityMessageSenders,
-                    policy.suppressedVisualEffects, policy.priorityConversationSenders,
-                ) else Policy(
-                    policy.priorityCategories or CATEGORIES, Policy.PRIORITY_SENDERS_ANY, policy.priorityMessageSenders,
-                    policy.suppressedVisualEffects,
-                )
-        }
-        setRule(ctx, nm, store, true)
+        if (allowsAllCalls(policy)) return
+        nm.notificationPolicy =
+            if (Build.VERSION.SDK_INT >= 30) Policy(
+                policy.priorityCategories or CATEGORIES, Policy.PRIORITY_SENDERS_ANY, policy.priorityMessageSenders,
+                policy.suppressedVisualEffects, policy.priorityConversationSenders,
+            ) else Policy(
+                policy.priorityCategories or CATEGORIES, Policy.PRIORITY_SENDERS_ANY, policy.priorityMessageSenders,
+                policy.suppressedVisualEffects,
+            )
     }
 
     private fun setRule(ctx: Context, nm: NotificationManager, store: Store, on: Boolean) {
@@ -160,14 +197,6 @@ object NightController {
     }
 
     private fun restore(ctx: Context, store: Store) {
-        guard("restore dnd") {
-            val nm = ctx.getSystemService(NotificationManager::class.java)
-            if (nm.isNotificationPolicyAccessGranted) {
-                setRule(ctx, nm, store, false)
-                store.savedPolicy?.let { nm.notificationPolicy = it }
-                store.savedFilter?.takeIf { blocksCalls(it) }?.let { nm.setInterruptionFilter(it) }
-            }
-        }
         guard("restore ringer") {
             val am = ctx.getSystemService(AudioManager::class.java)
             store.savedRingVolume?.let {
@@ -180,11 +209,26 @@ object NightController {
                 RestoreMode.PREVIOUS -> store.savedRinger ?: AudioManager.RINGER_MODE_VIBRATE
             }
         }
+        guard("restore dnd") {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            if (nm.isNotificationPolicyAccessGranted) {
+                setRule(ctx, nm, store, false)
+                store.savedPolicy?.let { nm.notificationPolicy = it }
+                store.savedFilter?.takeIf { blocksCalls(it) }?.let { nm.setInterruptionFilter(it) }
+            }
+        }
         store.savedPolicy = null
         store.savedFilter = null
         store.savedRingVolume = null
         store.savedRinger = null
     }
+
+    /**
+     * 実際の着信モード。おやすみモード中の AudioManager.getRingerMode() は、音が鳴る状態でも「無音」と返す。
+     */
+    fun ringerMode(ctx: Context): Int = Settings.Global.getInt(
+        ctx.contentResolver, Settings.Global.MODE_RINGER, ctx.getSystemService(AudioManager::class.java).ringerMode,
+    )
 
     fun blocksCalls(filter: Int) =
         filter == NotificationManager.INTERRUPTION_FILTER_NONE || filter == NotificationManager.INTERRUPTION_FILTER_ALARMS

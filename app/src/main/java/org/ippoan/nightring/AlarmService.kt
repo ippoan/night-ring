@@ -27,6 +27,8 @@ class AlarmService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // 通知の種類が未登録のまま startForeground すると、アプリごと落ちる
+        Notifications.ensureChannels(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -43,6 +45,8 @@ class AlarmService : Service() {
         val now = System.currentTimeMillis()
         val step = AlarmController.currentStep(this)
         if (step.sounding) {
+            // 落ちて OS に起動し直されたときは、画面も出し直す
+            AlarmController.showScreen(this, step)
             sound(store)
             handler.postDelayed(tickAgain, (step.untilMs - now).coerceIn(100, TICK_MS))
             // プロセスごと落ちても 1 分以内に鳴り直す
@@ -130,7 +134,7 @@ class AlarmService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        private const val TICK_MS = 20_000L
+        private const val TICK_MS = 3_000L
         private const val BACKUP_MS = 60_000L
         private val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
