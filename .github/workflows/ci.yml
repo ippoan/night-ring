@@ -85,10 +85,26 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      # 試験や説明だけの変更で、端末に更新の通知を出さない
+      - name: Check whether the app changed
+        id: app
+        run: |
+          set -euo pipefail
+          last=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- app/src/main app/build.gradle.kts build.gradle.kts settings.gradle.kts gradle gradle.properties; then
+            echo "::notice::$last からアプリは変わっていないので公開しない"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
+        if: steps.app.outputs.changed == 'true'
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.app.outputs.changed == 'true'
       - name: Build signed APK
+        if: steps.app.outputs.changed == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -107,6 +123,7 @@ jobs:
           ' app/build/outputs/apk/release/output-metadata.json > dist/version.json
           cat dist/version.json
       - name: GitHub Release
+        if: steps.app.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -115,6 +132,7 @@ jobs:
             --notes "スマホからは https://ippoan.github.io/night-ring/night-ring.apk でも入ります。sha256: $(jq -r .sha256 dist/version.json)"
       # アプリの自動更新は Pages の version.json を見る (Release の asset はリダイレクトで DL が止まることがある)
       - name: Publish to GitHub Pages
+        if: steps.app.outputs.changed == 'true'
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
