@@ -67,7 +67,13 @@ hangup()   { adb emu gsm cancel $NUM >/dev/null; }
 shot()     { adb exec-out screencap -p > "$OUT/$1.png"; }
 off_if_on() { if ringer 2; then tile; fi; }
 tile()     { adb shell cmd statusbar click-tile $TILE; }
-crash()    { adb shell "kill -9 \$(pidof $PKG)" || true; }
+# わざと落とす。落ちたアプリの残りの音を OS が消した記録は、違反に数えない
+crash() {
+  hardened || fail "フォアグラウンドサービスの外で音声を操作した"
+  adb shell "kill -9 \$(pidof $PKG)" || true
+  sleep 1
+  EXPECTED_SILENCED=$(silenced)
+}
 # 読み取りに失敗したとき、前の画面の結果を使って違う場所を押さないよう、先に消す
 dump_ui() { adb shell "rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml" >/dev/null 2>&1 || true; }
 read_ui() { adb exec-out "cat /data/local/tmp/ui.xml 2>/dev/null" || true; }
@@ -110,7 +116,9 @@ settle() {
 }
 # Android 17 で黙って無視される音声の操作 (サービスの外から) をしていないこと。
 # level: full は targetSdk 37 以上だけの条件なので対象外
-hardened() { [[ ! $(adb logcat -d -s AS.HardeningEnforcer AS.AudioService) =~ nightring[^$'\n']*level:\ partial ]]; }
+silenced() { adb logcat -d -s AS.HardeningEnforcer AS.AudioService | grep nightring | grep -c 'level: partial' || true; }
+EXPECTED_SILENCED=0
+hardened() { [ "$(silenced)" -eq "$EXPECTED_SILENCED" ]; }
 crashed()  { [[ $(adb logcat -d -s AndroidRuntime) == *"Process: $PKG"* ]]; }
 night_on() {
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
@@ -119,7 +127,8 @@ night_on() {
   adb shell input keyevent HOME
 }
 
-# 混んだエミュレーターでは操作が届かないことがある。効いたかを見て、だめなら押し直す
+wtile() { adb shell cmd statusbar click-tile $PKG/.WirelessTileService; }
+# 混んだエミュレーターでは操作が届かないことがある (押した直後にパネルが閉じると捨てる Android の不具合もある)。効いたかを見て、だめなら押し直す
 retry() { # <説明> <確かめるコマンド (1 語)> <引数> -- <操作...>
   local what=$1 check=$2 arg=$3 end; shift 4
   for _ in 1 2 3; do
@@ -395,11 +404,10 @@ part_wireless() {
 
   step "タイル。手動の OFF は上書きしない"
   adb shell cmd statusbar add-tile $PKG/.WirelessTileService; sleep 3
-  adb shell cmd statusbar click-tile $PKG/.WirelessTileService
-  until_ok 15 "OFF" adbwifi 0
+  retry "OFF" adbwifi 0 -- wtile
   never 8 "勝手に ON へ戻る" adbwifi 1
-  adb shell cmd statusbar click-tile $PKG/.WirelessTileService
-  until_ok 15 "ON" adblive
+  retry "ON" adbwifi 1 -- wtile
+  until_ok 15 "接続を受けられる" adblive
   reconnect
   until_ok 30 "手動で入れ直した後も自動で ON" adblive
 

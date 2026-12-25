@@ -4,12 +4,25 @@ on:
   pull_request:
   push:
     branches: [main]
+  # 一部だけを何度も回す入口。公開はしない
+  workflow_dispatch:
+    inputs:
+      part:
+        description: 回す試験
+        type: choice
+        options: [all, night, alarm, boot, wireless]
+        default: night
+      times:
+        description: くり返す回数
+        type: choice
+        options: ['1', '2', '3', '5']
+        default: '3'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -37,7 +50,8 @@ jobs:
       fail-fast: false
       matrix:
         api: ['30', '34', '36', '37.0']
-        part: [night, alarm, boot, wireless]
+        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["night","alarm","boot","wireless"]' || format('["{0}"]', inputs.part)) }}
+        round: ${{ fromJSON(inputs.times == '5' && '[1,2,3,4,5]' || inputs.times == '3' && '[1,2,3]' || inputs.times == '2' && '[1,2]' || '[1]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -59,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-${{ matrix.api }}-${{ matrix.part }}
+          name: e2e-${{ matrix.api }}-${{ matrix.part }}-${{ matrix.round }}
           path: e2e-out
 
   release:
