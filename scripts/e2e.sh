@@ -64,7 +64,16 @@ screen()   { has "dumpsys activity activities | grep -E 'ResumedActivity'" "nigh
 noscreen() { ! screen; }
 alarming() { siren && screen; }
 state()    { has "dumpsys telephony.registry | grep -m1 mCallState" "mCallState=$1"; } # 0=なし 1=着信中 2=通話中
-call()     { adb emu gsm call $NUM >/dev/null; until_ok 15 "着信中" state 1; sleep 3; }
+ring_starts() { adb logcat -d -s Telecom | grep -c 'Message received: NEW_RINGING_CALL' || true; }
+# Android 16 は、着信音の処理に入る前に着信が切れると「鳴っている最中」のまま固まり、次の着信で鳴らない。
+# 起動直後の重い端末では何秒も遅れるので、処理に入るのを待つ。ログの形が違う版では、待つだけで進む
+call() {
+  local before; before=$(ring_starts)
+  adb emu gsm call $NUM >/dev/null
+  until_ok 15 "着信中" state 1
+  for _ in $(seq 20); do [ "$(ring_starts)" -gt "$before" ] && break; sleep 0.5; done
+  sleep 3
+}
 hangup()   { adb emu gsm cancel $NUM >/dev/null; }
 shot()     { adb exec-out screencap -p > "$OUT/$1.png"; }
 off_if_on() { if ringer 2; then tile; fi; }
