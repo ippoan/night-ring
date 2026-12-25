@@ -64,6 +64,7 @@ state()    { has "dumpsys telephony.registry | grep -m1 mCallState" "mCallState=
 call()     { adb emu gsm call $NUM >/dev/null; until_ok 15 "着信中" state 1; sleep 3; }
 hangup()   { adb emu gsm cancel $NUM >/dev/null; }
 shot()     { adb exec-out screencap -p > "$OUT/$1.png"; }
+off_if_on() { if ringer 2; then tile; fi; }
 tile()     { adb shell cmd statusbar click-tile $TILE; }
 crash()    { adb shell "kill -9 \$(pidof $PKG)" || true; }
 tap() {
@@ -205,6 +206,9 @@ part_night() {
   step "利用者が入れたおやすみモードを残す"
   adb shell cmd notification set_dnd priority
   until_ok 15 "おやすみモード ON" zen 1
+  # 続けて切り替えても残ること
+  tile; sleep 1; tile; sleep 1
+  retry "タイルで OFF" ringer 1 -- off_if_on
   retry "タイルで ON" loud "" -- tile
   until_ok 20 "着信音量が最大" volume ring 7
   until_ok 15 "着信音あり" ringer 2

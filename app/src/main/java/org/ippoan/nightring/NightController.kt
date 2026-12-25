@@ -76,18 +76,10 @@ object NightController {
             val entering = !store.nightApplied
             applyRinging(ctx, store, entering, reapplyVolume)
             store.nightApplied = true
-            // OS への反映に少しかかるので、待ってから実際の値を確かめる
-            val app = ctx.applicationContext
-            handler.postDelayed({
-                if (!isOn(app)) return@postDelayed
-                if (stopBlockingModes(app, Store(app))) {
-                    handler.postDelayed({ if (isOn(app)) report(app, Store(app), entering) }, SETTLE_MS)
-                } else {
-                    report(app, Store(app), entering)
-                }
-            }, SETTLE_MS)
+            checkLater(ctx.applicationContext, entering)
             return
         }
+        cancelCheck()
         if (store.nightApplied) {
             if (CallHandler.currentState(ctx) == PhoneState.RINGING) {
                 // 鳴っている最中にバイブへ戻すと着信音が消える
@@ -101,6 +93,41 @@ object NightController {
             Log.i(TAG, "night off")
         }
         NightService.stop()
+    }
+
+    /** まだ済んでいない点検が、夜間モードの開始時のものか。 */
+    private var checkEntering = false
+
+    /**
+     * OS への反映に少しかかるので、待ってから実際の値を確かめる。
+     * 予約は最新の 1 つだけにする。前の ON の点検が次の ON の途中で動くと、反映前の状態を見て
+     * 利用者のおやすみモードを誤って止めてしまう。
+     */
+    private fun checkLater(app: Context, entering: Boolean) {
+        val wasEntering = checkEntering
+        cancelCheck()
+        checkEntering = entering || wasEntering
+        handler.postDelayed({
+            val store = Store(app)
+            if (!isOn(app) || !store.nightApplied) return@postDelayed cancelCheck()
+            // 別のモードを止めたら、その反映も待ってから報告する
+            if (stopBlockingModes(app, store)) {
+                handler.postDelayed({ finishCheck(app) }, SETTLE_MS)
+            } else {
+                finishCheck(app)
+            }
+        }, SETTLE_MS)
+    }
+
+    private fun finishCheck(app: Context) {
+        val entering = checkEntering
+        checkEntering = false
+        if (isOn(app)) report(app, Store(app), entering)
+    }
+
+    private fun cancelCheck() {
+        handler.removeCallbacksAndMessages(null)
+        checkEntering = false
     }
 
     private fun schedule(ctx: Context, store: Store, now: Long, check: Long?) {
