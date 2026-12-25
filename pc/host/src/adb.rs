@@ -146,8 +146,8 @@ impl Adb {
         let query = "content query --uri 'content://call_log/calls?limit=100' \
                      --projection number:type:date:duration:name --sort 'date DESC'";
         let out = self.call(&["-s", serial, "shell", query], 15)?;
-        if out.contains("Exception") && !out.starts_with("Row: ") {
-            return Err("着信履歴を読めません。携帯のロックを一度解除してください".into());
+        if let Some(message) = protocol::calls_error(&out) {
+            return Err(message.into());
         }
         Ok(protocol::parse_calls(&out))
     }

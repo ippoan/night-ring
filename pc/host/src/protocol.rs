@@ -126,6 +126,19 @@ pub fn parse_calls(out: &str) -> Vec<Call> {
     out.lines().filter_map(parse_call).collect()
 }
 
+/// 着信履歴を読めなかった理由。Android 9 などの古い版は、adb に着信履歴を読む権限がない (発信はできる)。
+pub fn calls_error(out: &str) -> Option<&'static str> {
+    if out.starts_with("Row: ") {
+        None
+    } else if out.contains("Permission Denial") || out.contains("SecurityException") {
+        Some("この携帯の Android は古く、着信履歴を読めません。「発信する」側に選んでください")
+    } else if out.contains("Exception") || out.contains("Error while accessing provider") {
+        Some("着信履歴を読めません。携帯のロックを一度解除してください")
+    } else {
+        None
+    }
+}
+
 fn parse_call(line: &str) -> Option<Call> {
     let (_, row) = line.strip_prefix("Row: ")?.split_once(' ')?;
     let (number, rest) = row.strip_prefix("number=")?.split_once(", type=")?;
@@ -298,6 +311,18 @@ mod tests {
         assert_eq!((calls[1].name.as_deref(), calls[1].duration), (Some("山田, name=x, 太郎"), 1648));
         assert_eq!((&calls[2].number, &calls[2].name, &calls[3].number), (&None, &None, &None));
         assert_eq!(parse_calls("No result found.\n"), []);
+    }
+
+    #[test]
+    fn 履歴を読めない理由() {
+        let denied =
+            "Error while accessing provider:call_log\njava.lang.SecurityException: Permission Denial: opening provider";
+        assert!(calls_error(denied).unwrap().contains("発信する"));
+        assert!(calls_error("Error while accessing provider:call_log\njava.lang.IllegalStateException")
+            .unwrap()
+            .contains("ロック"));
+        assert_eq!(calls_error("No result found.\n"), None);
+        assert_eq!(calls_error("Row: 0 number=1, name=Permission Denial"), None);
     }
 
     #[test]
