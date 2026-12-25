@@ -27,6 +27,8 @@ class AlarmService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // 通知の種類が未登録のまま startForeground すると、アプリごと落ちる
+        Notifications.ensureChannels(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

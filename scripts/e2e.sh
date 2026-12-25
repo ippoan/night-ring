@@ -88,8 +88,10 @@ settle() {
   if [ "$SDK" -ge 31 ]; then timeout 150 adb shell am wait-for-broadcast-idle >/dev/null || true; else sleep 40; fi
   echo "ok: 端末が落ち着いた"
 }
-# Android 17 以降で黙って無視される音声の操作をしていないこと
-hardened() { ! has "logcat -d | grep AudioHardening | grep nightring" "nightring"; }
+# Android 17 で黙って無視される音声の操作 (サービスの外から) をしていないこと。
+# level: full は targetSdk 37 以上だけの条件なので対象外
+hardened() { [[ ! $(adb logcat -d -s AS.HardeningEnforcer AS.AudioService) =~ nightring[^$'\n']*level:\ partial ]]; }
+crashed()  { [[ $(adb logcat -d -s AndroidRuntime) == *"Process: $PKG"* ]]; }
 night_on() {
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
   tap "今すぐ ON にする"
@@ -107,6 +109,7 @@ setup() {
   clock 12:00:00
   adb install -r -g "$APK" >/dev/null
   adb shell cmd notification allow_dnd $PKG
+  adb shell cmd notification allow_dnd com.android.shell # おやすみモード中に着信音量を 0 にするため
   adb shell dumpsys deviceidle whitelist +$PKG >/dev/null
   adb shell cmd appops set $PKG AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore
   setvol 2 3
@@ -232,6 +235,8 @@ part_boot() {
 
 setup
 "part_$PART"
+crashed && fail "アプリが落ちた"
+echo "ok: アプリは落ちていない"
 loops=$(adb logcat -d | grep -c 'zen_mode_changed' || true)
 [ "$loops" -lt 30 ] || fail "おやすみモードの切り替えが繰り返されている ($loops 回)"
 echo "ok: おやすみモードの切り替えは $loops 回"

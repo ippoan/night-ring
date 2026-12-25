@@ -67,6 +67,8 @@ class NightService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // 通知の種類が未登録のまま startForeground すると、アプリごと落ちる
+        Notifications.ensureChannels(this)
         val filter = IntentFilter().apply {
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
