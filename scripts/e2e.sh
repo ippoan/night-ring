@@ -348,7 +348,8 @@ find_tap() {
     dump_ui
     y=$(read_ui | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
     # 画面の下端に半分隠れているときは、もう少し送る
-    if [ -n "$y" ] && ((y < ${size#*x} * 85 / 100)); then
+    # Android 11 は画面の外の部品を位置 0 で返す
+    if [ -n "$y" ] && ((y > 0 && y < ${size#*x} * 85 / 100)); then
       # まだ動いている間に押すと、止める操作になって空振りする
       if [ "$y" = "$last" ]; then tap "$1"; return; fi
       last=$y; sleep 1; continue

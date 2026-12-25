@@ -220,17 +220,26 @@ object NightController {
      * 利用者が手動で入れたおやすみモードが有効か。時刻などで動くモードは自分の方針を持つので、合わせた結果が
      * 端末全体の方針とずれる。それを手動とみなして入れ直すと、時刻が過ぎても切れなくなる。
      */
-    private fun isManualDndOn(nm: NotificationManager): Boolean {
-        if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_PRIORITY) return false
-        if (Build.VERSION.SDK_INT < 30) return true
-        // 自分のルールを止めた直後は、合わせた結果がまだ古い。OS が計算し直すのを少しだけ待つ
+    private fun isManualDndOn(ctx: Context, nm: NotificationManager): Boolean {
+        // 自分のルールを止めた直後は、NotificationManager の返す値がまだ古い。OS が計算し直すのを少しだけ待つ
         repeat(POLICY_TRIES) {
+            Thread.sleep(POLICY_WAIT_MS)
+            if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_PRIORITY || zenSetting(ctx) == 0) return false
+            if (Build.VERSION.SDK_INT < 30) return true
             val all = nm.consolidatedNotificationPolicy
             val global = nm.notificationPolicy
             if (all.priorityCategories == global.priorityCategories && all.priorityCallSenders == global.priorityCallSenders) return true
-            Thread.sleep(POLICY_WAIT_MS)
         }
         return false
+    }
+
+    /** おやすみモードの設定値 (0 = なし)。currentInterruptionFilter と違い、変更と同時に変わる。読めなければ null。 */
+    private fun zenSetting(ctx: Context): Int? = try {
+        Settings.Global.getInt(ctx.contentResolver, "zen_mode")
+    } catch (e: Settings.SettingNotFoundException) {
+        null
+    } catch (e: SecurityException) {
+        null
     }
 
     private fun nightVolume(am: AudioManager, store: Store): Int {
@@ -283,7 +292,7 @@ object NightController {
             if (access) {
                 setRule(ctx, nm, store, false)
                 store.savedPolicy?.let { nm.notificationPolicy = it }
-                manualDnd = isManualDndOn(nm)
+                manualDnd = isManualDndOn(ctx, nm)
             }
         }
         guard("restore ringer") {
@@ -302,9 +311,7 @@ object NightController {
             if (!access) return@guard
             if (saved != null && blocksCalls(saved)) nm.setInterruptionFilter(saved)
             // ringerMode への代入は、利用者が入れたおやすみモードまで切る
-            else if (manualDnd && nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
-                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-            }
+            else if (manualDnd) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         }
         store.savedPolicy = null
         store.savedFilter = null
