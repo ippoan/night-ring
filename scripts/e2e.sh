@@ -265,13 +265,16 @@ part_boot() {
 }
 
 adbwifi() { setting adb_wifi_enabled "$1"; } # 1=ワイヤレスデバッグ ON
+# 設定だけでなく、adbd が実際に待ち受けているか
+adblive() { adbwifi 1 && [[ $(adb shell getprop service.adb.tls.port) =~ ^[1-9] ]]; }
+watching() { has "dumpsys activity services $PKG" "WirelessService"; }
 ssid()    { has "cmd wifi status" "SSID: \"AndroidWifi\""; }
 # 画面に見えるまで下へ送ってから押す
 find_tap() {
   local size
   for _ in $(seq 12); do
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-    if [[ $(adb exec-out cat /data/local/tmp/ui.xml) == *"text=\"$1\""* ]]; then tap "$1"; return; fi
+    if [[ $(adb exec-out cat /data/local/tmp/ui.xml) == *"text=\"$1\""* ]]; then sleep 2; tap "$1"; return; fi
     size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
     adb shell input swipe $((${size%x*} / 2)) $((${size#*x} * 6 / 10)) $((${size%x*} / 2)) $((${size#*x} * 4 / 10)) 400
     sleep 1
@@ -296,21 +299,22 @@ part_wireless() {
 
   step "Wi-Fi を覚えると ON"
   find_tap "覚えた Wi-Fi で自動的に入れる"
-  sleep 2
+  until_ok 15 "見張りが動く" watching
   never 3 "覚える前に ON" adbwifi 1
   find_tap "この Wi-Fi を覚える"
   # 初めてのアクセスポイントでは OS が確認を出す
   sleep 3; shot wireless-confirm
-  if ! adbwifi 1; then
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  if [[ $(adb exec-out cat /data/local/tmp/ui.xml) == *"Always allow on this network"* ]]; then
     tap "Always allow on this network"
     tap "Allow"
   fi
-  until_ok 15 "ON" adbwifi 1
+  until_ok 15 "ON" adblive
 
   step "つなぎ直しても自動で ON"
   adb shell input keyevent HOME
   reconnect
-  until_ok 30 "自動で ON" adbwifi 1
+  until_ok 30 "自動で ON" adblive
 
   step "タイル。手動の OFF は上書きしない"
   adb shell cmd statusbar add-tile $PKG/.WirelessTileService; sleep 3
@@ -318,7 +322,7 @@ part_wireless() {
   until_ok 15 "OFF" adbwifi 0
   never 8 "勝手に ON へ戻る" adbwifi 1
   adb shell cmd statusbar click-tile $PKG/.WirelessTileService
-  until_ok 15 "ON" adbwifi 1
+  until_ok 15 "ON" adblive
 
   step "時間帯 (8:00〜20:00)"
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
@@ -326,13 +330,13 @@ part_wireless() {
   sleep 2; shot wireless
   adb shell input keyevent HOME
   reconnect
-  until_ok 30 "時間帯の中なので ON" adbwifi 1
+  until_ok 30 "時間帯の中なので ON" adblive
   clock 19:59:50
   until_ok 30 "20:00 に OFF" adbwifi 0
   reconnect
   never 8 "時間帯の外で ON" adbwifi 1
   clock 07:59:50
-  until_ok 30 "8:00 に ON" adbwifi 1
+  until_ok 30 "8:00 に ON" adblive
 
   step "忘れた Wi-Fi では入れない"
   adb shell am start -W -n $PKG/.MainActivity >/dev/null

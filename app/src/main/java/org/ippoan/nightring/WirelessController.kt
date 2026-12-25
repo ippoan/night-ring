@@ -17,7 +17,7 @@ import java.time.ZoneId
  * 覚えた Wi-Fi でワイヤレスデバッグを入れる。
  *
  * 画面から許可できない WRITE_SECURE_SETTINGS が要る (PC から pm grant を一度だけ)。
- * Wi-Fi が切れると OS が自分で切る。つないだことのないアクセスポイントでは、OS が一度だけ確認を出す。
+ * つないだことのないアクセスポイントでは、OS が一度だけ確認を出す。
  */
 object WirelessController {
     const val GRANT_COMMAND =
@@ -66,9 +66,13 @@ object WirelessController {
         sync(ctx, null)
     }
 
-    /** Wi-Fi が切れた。ワイヤレスデバッグは OS が切るので、次の接続で改めて判断できるようにするだけ。 */
+    /**
+     * Wi-Fi が切れた。自動で入れたものは切り、次の接続で改めて判断する。
+     * Android 16 までは OS が切るが、17 は設定を ON のまま残すので、知らない Wi-Fi へ持ち越さないようにする。
+     */
     fun lost(ctx: Context) {
         val store = Store(ctx)
+        if (store.wirelessByUs && isOn(ctx)) put(ctx, false)
         store.wirelessKey = null
         store.wirelessConnection = 0
         store.wirelessByUs = false
