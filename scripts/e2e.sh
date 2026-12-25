@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # エミュレーターで、時刻の切り替えと 着信 → 不在 / 応答 / 再着信 / 折り返し を通しで確かめる。
-# 使い方: scripts/e2e.sh <debug apk> <night|alarm|boot|wireless>
+# 使い方: scripts/e2e.sh <debug apk> <night|alarm|boot|wireless|dial> [発信係の debug apk]
 #   起動済みの google_apis イメージが 1 台つながっていること
 set -euo pipefail
 APK=$1
 PART=$2
+DIALER_APK=${3:-}
 PKG=org.ippoan.nightring
+DPKG=org.ippoan.nightdialer
 TILE=$PKG/.NightTileService
 NUM=0312345678
 OUT=${E2E_OUT:-e2e-out}
@@ -119,7 +121,7 @@ settle() {
 silenced() { adb logcat -d -s AS.HardeningEnforcer AS.AudioService | grep nightring | grep -c 'level: partial' || true; }
 EXPECTED_SILENCED=0
 hardened() { [ "$(silenced)" -eq "$EXPECTED_SILENCED" ]; }
-crashed()  { [[ $(adb logcat -d -s AndroidRuntime) == *"Process: $PKG"* ]]; }
+crashed()  { [[ $(adb logcat -d -s AndroidRuntime) == *"Process: org.ippoan.night"* ]]; }
 night_on() {
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
   tap "今すぐ ON にする"
@@ -433,7 +435,87 @@ part_wireless() {
   never 8 "知らない Wi-Fi で ON" adbwifi 1
 }
 
-setup
+# 夜間着信アプリの画面は Android 10 以上で、発信係だけは Android 9 でも確かめる
+setup_dial() {
+  step "準備"
+  for _ in 1 2 3; do adb root >/dev/null 2>&1 && break; sleep 3; done
+  sleep 2; adb wait-for-device
+  adb shell settings put global hide_error_dialogs 1
+  if [ "$SDK" -ge 29 ]; then adb install -r -g "$APK" >/dev/null; fi
+  adb install -r -g "$DIALER_APK" >/dev/null
+  INSTALLED=$SECONDS
+  adb shell dumpsys deviceidle whitelist +$DPKG >/dev/null
+  settle
+}
+listening() { has "logcat -d -s NightDialer" "listening"; }
+ui_has()    { dump_ui; [[ $(read_ui) == *"$1"* ]]; }
+# <コード> <番号>  同じ端末の発信係へ、アプリの画面を通さずに頼む
+ask() {
+  adb shell "CLASSPATH=\$(pm path $DPKG | cut -d: -f2) app_process / $DPKG.Cli '$1' '$2'" | tee "$OUT/ask.txt"
+}
+asked() { [[ $(ask "$1" "$2") == *"$3"* ]] || fail "答えが違う (期待: $3): $(cat "$OUT/ask.txt")"; echo "ok: $3"; }
+end_call() { hangup || true; adb shell input keyevent ENDCALL; until_ok 15 "通話が終わる" state 0; }
+
+part_dial() {
+  local code
+  step "発信係が待ち受ける"
+  adb shell am start -W -n $DPKG/.MainActivity >/dev/null
+  until_ok 30 "待ち受け" listening
+  until_ok 30 "設定は済んでいる" ui_has "発信の頼みを待っています"
+  shot dialer
+  code=$(read_ui | grep -oE 'text="[2-9A-Z]{4}(-[2-9A-Z]{4}){3}"' | cut -d'"' -f2)
+  [ -n "$code" ] || fail "登録コードが出ていない"
+  adb shell input keyevent HOME
+
+  step "断るべき頼み"
+  asked "2222-2222-2222-2222" $NUM "ok=false"
+  asked "$code" "*21*$NUM#" "この番号には発信できません"
+  never 3 "発信" state 2
+
+  step "発信する"
+  asked "$code" $NUM "ok=true"
+  until_ok 5 "発信中" state 2
+  asked "$code" $NUM "通話中です"
+  end_call
+
+  if [ "$SDK" -lt 29 ]; then
+    step "再起動しても待ち受ける"
+    local rest=$((100 - (SECONDS - INSTALLED)))
+    ((rest <= 0)) || sleep "$rest"
+    adb reboot; sleep 5; adb wait-for-device
+    until_ok 150 "起動" has "getprop sys.boot_completed" 1
+    until_ok 90 "待ち受け" listening
+    until_ok 60 "電話が使える" has "getprop gsm.sim.state" "LOADED|READY"
+    settle
+    asked "$code" $NUM "ok=true"
+    return
+  fi
+
+  step "登録する"
+  until_ok 60 "Wi-Fi に接続" has "ip -4 addr show wlan0" "inet "
+  call; hangup
+  until_ok 15 "着信が終わる" state 0
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  find_tap "着信履歴から発信"
+  until_ok 15 "登録の画面" ui_has "発信する携帯を登録"
+  adb shell input text "$code"
+  adb shell input keyevent ENTER
+  until_ok 40 "登録できる" ui_has "を登録しました"
+  tap 閉じる
+
+  step "履歴から発信する"
+  until_ok 15 "着信履歴" ui_has "03-1234-5678"
+  shot call-log
+  tap "03-1234-5678"
+  until_ok 15 "確認" ui_has "発信しますか"
+  never 3 "確認の前に発信" state 2
+  shot dial-confirm
+  tap "発信する"
+  until_ok 30 "発信中" state 2
+  end_call
+}
+
+if [ "$PART" = dial ]; then setup_dial; else setup; fi
 "part_$PART"
 crashed && fail "アプリが落ちた"
 echo "ok: アプリは落ちていない"

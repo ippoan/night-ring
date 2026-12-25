@@ -71,6 +71,7 @@ class MainActivity : Activity() {
         nightSection(root)
         healthSection(root)
         testSection(root)
+        dialSection(root)
         settingsSection(root)
         adviceSection(root)
         if (WirelessController.supported) wirelessSection(root)
@@ -125,6 +126,12 @@ class MainActivity : Activity() {
         }
         addTileButton(root, NightTileService::class.java, R.string.tile_label, R.drawable.ic_bell)
         root.text("本番の確認は、バイブのまま夜間モードを ON にし、別の電話からかけて出ずに切ってください。", 13f)
+    }
+
+    private fun dialSection(root: LinearLayout) {
+        root.heading("別の携帯から発信")
+        root.text("この携帯の着信履歴から選んだ番号へ、「発信係」アプリを入れた別の携帯が発信します。", 13f)
+        root.button("着信履歴から発信") { open(DialActivity.intent(this)) }
     }
 
     private fun settingsSection(root: LinearLayout) {

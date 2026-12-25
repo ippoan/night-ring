@@ -74,6 +74,12 @@
             android:turnScreenOn="true"
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
+        <activity
+            android:name=".DialActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="着信履歴から発信" />
+
         <service
             android:name=".AlarmService"
             android:directBootAware="true"

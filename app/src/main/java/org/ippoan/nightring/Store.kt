@@ -141,6 +141,16 @@ class Store(context: Context) {
         get() = p.getBoolean("wirelessByUs", false)
         set(v) = edit { putBoolean("wirelessByUs", v) }
 
+    // --- 発信係 ---
+    val dialerCode: String? get() = p.getString("dialerCode", null)
+    /** 前に見つけた場所。変わっていれば探し直す */
+    val dialerAddress: String? get() = p.getString("dialerAddress", null)
+    val dialerName: String get() = p.getString("dialerName", "")!!
+
+    fun setDialer(code: String?, address: String?, name: String) = edit {
+        putString("dialerCode", code); putString("dialerAddress", address); putString("dialerName", name)
+    }
+
     // --- 更新 ---
     var updateStatus: String
         get() = p.getString("updateStatus", "")!!
