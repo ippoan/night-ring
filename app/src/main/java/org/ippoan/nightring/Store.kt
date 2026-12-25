@@ -118,6 +118,29 @@ class Store(context: Context) {
         remove("alarmStartedAt"); remove("alarmNumber"); remove("alarmTest"); remove("alarmSuspended")
     }
 
+    // --- ワイヤレスデバッグ ---
+    var wirelessAuto: Boolean
+        get() = p.getBoolean("wirelessAuto", false)
+        set(v) = edit { putBoolean("wirelessAuto", v) }
+    var wirelessNetworks: Set<String>
+        get() = p.getStringSet("wirelessNetworks", emptySet())!!.toSet()
+        set(v) = edit { putStringSet("wirelessNetworks", v) }
+    /** 時間帯。auto が false なら時間を問わない */
+    var wirelessWindow: NightSchedule
+        get() = NightSchedule(p.getBoolean("wirelessTimed", false), p.getInt("wirelessStart", 8 * 60), p.getInt("wirelessEnd", 20 * 60))
+        set(v) = edit {
+            putBoolean("wirelessTimed", v.auto); putInt("wirelessStart", v.startMinute); putInt("wirelessEnd", v.endMinute)
+        }
+    var wirelessConnection: Long
+        get() = p.getLong("wirelessConnection", 0)
+        set(v) = edit { putLong("wirelessConnection", v) }
+    var wirelessKey: String?
+        get() = p.getString("wirelessKey", null)
+        set(v) = edit { putString("wirelessKey", v) }
+    var wirelessByUs: Boolean
+        get() = p.getBoolean("wirelessByUs", false)
+        set(v) = edit { putBoolean("wirelessByUs", v) }
+
     // --- 更新 ---
     var updateStatus: String
         get() = p.getString("updateStatus", "")!!

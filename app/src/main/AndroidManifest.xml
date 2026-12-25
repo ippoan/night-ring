@@ -22,6 +22,12 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- ワイヤレスデバッグ。Wi-Fi の名前を読むのに位置情報が要る。WRITE_SECURE_SETTINGS は PC から pm grant する -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- 自動更新 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -101,6 +107,20 @@
                 android:value="true" />
         </service>
         <service
+            android:name=".WirelessTileService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:icon="@drawable/ic_wireless_debug"
+            android:label="@string/wireless_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
             android:name=".UpdateJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
@@ -129,6 +149,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".TimerReceiver" android:directBootAware="true" android:exported="false" />
+        <receiver android:name=".WifiReceiver" android:directBootAware="true" android:exported="false" />
         <receiver android:name=".ActionReceiver" android:directBootAware="true" android:exported="false" />
         <receiver android:name=".InstallResultReceiver" android:directBootAware="true" android:exported="false" />
     </application>

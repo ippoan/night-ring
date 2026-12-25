@@ -103,6 +103,8 @@ class SystemReceiver : BroadcastReceiver() {
         NightController.sync(context)
         AlarmController.resume(context)
         UpdateJob.schedule(context)
+        val booted = intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED || intent.action == Intent.ACTION_BOOT_COMPLETED
+        WirelessController.start(context, forget = booted)
     }
 }
 
