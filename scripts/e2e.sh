@@ -22,6 +22,7 @@ fail() {
     adb shell dumpsys audio | head -1500
   } > "$OUT/fail-dumpsys.txt" || true
   adb logcat -d > "$OUT/fail-logcat.txt" || true
+  read_ui > "$OUT/fail-ui.xml" || true
   grep -E 'NightRing|AndroidRuntime' "$OUT/fail-logcat.txt" | tail -60 || true
   exit 1
 }
@@ -56,6 +57,7 @@ volume()   { [ "$(adb shell settings get system "volume_$1_speaker" | tr -d '\r'
 setvol()   { adb shell cmd media_session volume --stream "$1" --set "$2" >/dev/null; }
 siren()    { has "dumpsys audio | grep USAGE_ALARM" "state:started"; }
 silent()   { ! siren; }
+loud()     { volume ring 7; }
 screen()   { has "dumpsys activity activities | grep -E 'ResumedActivity'" "nightring/.AlarmActivity"; }
 noscreen() { ! screen; }
 alarming() { siren && screen; }
@@ -63,14 +65,18 @@ state()    { has "dumpsys telephony.registry | grep -m1 mCallState" "mCallState=
 call()     { adb emu gsm call $NUM >/dev/null; until_ok 15 "着信中" state 1; sleep 3; }
 hangup()   { adb emu gsm cancel $NUM >/dev/null; }
 shot()     { adb exec-out screencap -p > "$OUT/$1.png"; }
+off_if_on() { if ringer 2; then tile; fi; }
 tile()     { adb shell cmd statusbar click-tile $TILE; }
 crash()    { adb shell "kill -9 \$(pidof $PKG)" || true; }
+# 読み取りに失敗したとき、前の画面の結果を使って違う場所を押さないよう、先に消す
+dump_ui() { adb shell "rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml" >/dev/null 2>&1 || true; }
+read_ui() { adb exec-out "cat /data/local/tmp/ui.xml 2>/dev/null" || true; }
 tap() {
   local xy
   for _ in 1 2 3 4 5 6 7 8; do
-    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    dump_ui
     # hide_error_dialogs を入れる前に出たダイアログ (「Wait」) は閉じる
-    xy=$(adb exec-out cat /data/local/tmp/ui.xml | python3 -c '
+    xy=$(read_ui | python3 -c '
 import re, sys
 x = sys.stdin.read()
 for t in ("Wait", sys.argv[1]):
@@ -81,7 +87,7 @@ for t in ("Wait", sys.argv[1]):
         break' "$1")
     # shellcheck disable=SC2086
     if [ -n "$xy" ]; then adb shell input tap ${xy#* }; fi
-    if [[ $xy == target* ]]; then echo "tap: $1"; return; fi
+    if [[ $xy == target* ]]; then echo "tap: $1 (${xy#* })"; return; fi
     sleep 1
   done
   fail "ボタンが見つからない: $1"
@@ -111,6 +117,21 @@ night_on() {
   tap "今すぐ ON にする"
   until_ok 20 "夜間モード ON" ringer 2
   adb shell input keyevent HOME
+}
+
+# 混んだエミュレーターでは操作が届かないことがある。効いたかを見て、だめなら押し直す
+retry() { # <説明> <確かめるコマンド (1 語)> <引数> -- <操作...>
+  local what=$1 check=$2 arg=$3 end; shift 4
+  for _ in 1 2 3; do
+    "$@"
+    end=$((SECONDS + 10))
+    while ((SECONDS <= end)); do
+      if "$check" "$arg"; then echo "ok: $what"; return; fi
+      sleep 0.5
+    done
+    echo "押し直す: $what"
+  done
+  fail "$what"
 }
 
 setup() {
@@ -178,13 +199,58 @@ part_night() {
   adb shell cmd statusbar add-tile $TILE; sleep 3
   setvol 2 4 # 普段の着信音量を 4 にしておく
   until_ok 15 "普段の音量は 4" volume ring 4
-  tile
+  retry "タイルで ON" loud "" -- tile
   until_ok 20 "ON で着信音量が最大" volume ring 7
-  tile
+  retry "タイルで OFF" ringer 1 -- tile
   until_ok 20 "OFF でバイブ" ringer 1
   until_ok 15 "おやすみモードが元に戻る" zen 0
 
   until_ok 15 "着信音量が 4 に戻る" volume ring 4
+
+  step "利用者が入れたおやすみモードを残す"
+  adb shell cmd notification set_dnd priority
+  until_ok 15 "おやすみモード ON" zen 1
+  # 続けて切り替えても残ること
+  tile; sleep 1; tile; sleep 1
+  retry "タイルで OFF" ringer 1 -- off_if_on
+  retry "タイルで ON" loud "" -- tile
+  until_ok 20 "着信音量が最大" volume ring 7
+  until_ok 15 "着信音あり" ringer 2
+  sleep 3
+  until_ok 5 "おやすみモードは ON のまま" zen 1
+  call
+  until_ok 10 "着信音が鳴る" has "dumpsys audio | grep USAGE_NOTIFICATION_RINGTONE" "state:started"
+  hangup
+  until_ok 20 "警報" siren
+  adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
+  until_ok 15 "警報音が止まる" silent
+  retry "タイルで OFF" ringer 1 -- tile
+  until_ok 20 "バイブへ戻る" ringer 1
+  until_ok 15 "着信音量が 4 に戻る" volume ring 4
+  sleep 3
+  until_ok 5 "おやすみモードは ON のまま" zen 1
+  adb shell cmd notification set_dnd off
+  until_ok 15 "おやすみモード OFF" zen 0
+
+  step "お気に入りだけ鳴らす別のモードと重なっても、だれの電話でも鳴る"
+  adb shell am broadcast -n $PKG/.OtherModeReceiver >/dev/null
+  until_ok 15 "別のモードが ON" zen 1
+  adb logcat -c
+  retry "タイルで ON" loud "" -- tile
+  until_ok 20 "着信音量が最大" volume ring 7
+  until_ok 15 "別のモードを止める" has "logcat -d -s NightRing" "another mode blocks calls"
+  until_ok 15 "問題なし" has "logcat -d -s NightRing" "problems=\[\]"
+  until_ok 5 "他の通知は無音のまま" zen 1
+  call
+  until_ok 10 "着信音が鳴る" has "dumpsys audio | grep USAGE_NOTIFICATION_RINGTONE" "state:started"
+  hangup
+  until_ok 20 "警報" siren
+  adb shell am broadcast -n $PKG/.ActionReceiver -a stop >/dev/null
+  # 短い間に何度もタイルを押すとシステム UI が受け付けなくなるので、通知の「OFFにする」と同じ経路で切る
+  adb shell am broadcast -n $PKG/.ActionReceiver -a night_off >/dev/null
+  until_ok 20 "バイブへ戻る" ringer 1
+  sleep 3
+  until_ok 5 "おやすみモードを手動 ON で固定しない" zen 0
 }
 
 part_alarm() {
@@ -276,13 +342,18 @@ watching() { has "dumpsys activity services $PKG" "WirelessService"; }
 ssid()    { has "cmd wifi status" "SSID: \"AndroidWifi\""; }
 # 画面に見えるまで下へ送ってから押す
 find_tap() {
-  local size y
+  local size y last=
   size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
-  for _ in $(seq 14); do
-    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-    y=$(adb exec-out cat /data/local/tmp/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
+  for _ in $(seq 24); do
+    dump_ui
+    y=$(read_ui | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" | grep -oE '[0-9]+\]$' | tr -d ']' | head -1 || true)
     # 画面の下端に半分隠れているときは、もう少し送る
-    if [ -n "$y" ] && ((y < ${size#*x} * 85 / 100)); then sleep 2; tap "$1"; return; fi
+    # Android 11 は画面の外の部品を位置 0 で返す
+    if [ -n "$y" ] && ((y > 0 && y < ${size#*x} * 85 / 100)); then
+      # まだ動いている間に押すと、止める操作になって空振りする
+      if [ "$y" = "$last" ]; then tap "$1"; return; fi
+      last=$y; sleep 1; continue
+    fi
     adb shell input swipe $((${size%x*} / 2)) $((${size#*x} * 6 / 10)) $((${size%x*} / 2)) $((${size#*x} * 4 / 10)) 400
     sleep 1
   done
@@ -305,14 +376,13 @@ part_wireless() {
   adb shell am start -W -n $PKG/.MainActivity >/dev/null
 
   step "Wi-Fi を覚えると ON"
-  find_tap "覚えた Wi-Fi で自動的に入れる"
-  until_ok 15 "見張りが動く" watching
+  retry "見張りが動く" watching "" -- find_tap "覚えた Wi-Fi で自動的に入れる"
   never 3 "覚える前に ON" adbwifi 1
   find_tap "この Wi-Fi を覚える"
   # 初めてのアクセスポイントでは OS が確認を出す
   sleep 3; shot wireless-confirm
-  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-  if [[ $(adb exec-out cat /data/local/tmp/ui.xml) == *"Always allow on this network"* ]]; then
+  dump_ui
+  if [[ $(read_ui) == *"Always allow on this network"* ]]; then
     tap "Always allow on this network"
     tap "Allow"
   fi

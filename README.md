@@ -2,7 +2,7 @@
 
 夜中の緊急電話に確実に気づき、折り返すための Android アプリ。自分用で、APK を直接入れて使う。Android 10 以上。
 
-**ダウンロード**: <https://ippoan.github.io/night-ring/night-ring.apk> (以後は自動で更新)
+**ダウンロード**: <https://ippoan.github.io/night-ring/night-ring.apk> (以後は新しい版が出ると通知。タップで更新)
 
 ## 動き
 

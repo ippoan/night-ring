@@ -23,7 +23,7 @@ object Notifications {
     private const val CH_SERVICE = "service"
     private const val CH_ALARM = "alarm"
     private const val CH_ALARM_SOUND = "alarm_sound"
-    private const val CH_UPDATE = "update"
+    private const val CH_UPDATE = "update_available"
     private const val CH_WIRELESS = "wireless"
 
     private fun nm(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
@@ -36,6 +36,7 @@ object Notifications {
         val siren = Uri.parse("android.resource://${ctx.packageName}/${R.raw.siren}")
         fun channel(id: String, name: String, importance: Int, block: NotificationChannel.() -> Unit) =
             NotificationChannel(id, name, importance).apply(block)
+        nm(ctx).deleteNotificationChannel("update") // 0.1.15 まで。重要度は後から上げられないので作り直した
         nm(ctx).createNotificationChannels(
             listOf(
                 channel(CH_STARTED, "夜間モードの開始", NotificationManager.IMPORTANCE_DEFAULT) {
@@ -53,7 +54,7 @@ object Notifications {
                 },
                 channel(CH_SERVICE, "動作中の表示", NotificationManager.IMPORTANCE_LOW) { setShowBadge(false) },
                 channel(CH_WIRELESS, "ワイヤレスデバッグの見張り", NotificationManager.IMPORTANCE_MIN) { setShowBadge(false) },
-                channel(CH_UPDATE, "アプリの更新", NotificationManager.IMPORTANCE_LOW) {},
+                channel(CH_UPDATE, "アプリの更新", NotificationManager.IMPORTANCE_DEFAULT) {},
             ),
         )
     }
@@ -166,7 +167,8 @@ object Notifications {
         ensureChannels(ctx)
         nm(ctx).notify(
             ID_UPDATE,
-            builder(ctx, CH_UPDATE, "夜間着信の更新", text).setContentIntent(intent).setAutoCancel(true).build(),
+            builder(ctx, CH_UPDATE, "夜間着信の更新", text).setContentIntent(intent).setAutoCancel(true)
+                .setOnlyAlertOnce(true).build(),
         )
     }
 }
