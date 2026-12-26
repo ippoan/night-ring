@@ -32,7 +32,7 @@ class Store(context: Context) {
         get() = p.getInt("ringPercent", 100)
         set(v) = edit { putInt("ringPercent", v) }
     var restoreMode: RestoreMode
-        get() = RestoreMode.entries.find { it.name == p.getString("restoreMode", null) } ?: RestoreMode.VIBRATE
+        get() = RestoreMode.entries.find { it.name == p.getString("restoreMode", null) } ?: RestoreMode.PREVIOUS
         set(v) = edit { putString("restoreMode", v.name) }
     var continuousMinutes: Int
         get() = p.getInt("continuousMinutes", 15)
