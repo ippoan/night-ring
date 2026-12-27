@@ -1,0 +1,17 @@
+name: Secret Scan
+
+# PR で足された commit に秘密情報が混じっていないかを見る。public repo なので、検出されたら
+# 除外や履歴の修正より先に、その認証情報を失効・変更する。
+# 誤検知は該当行に gitleaks:allow を付けるか、fingerprint を repo 直下の .gitleaksignore に足す。
+# 触ったファイルによらず見るので paths は付けない。
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: Secret Scan
+    uses: ippoan/ci-workflows/.github/workflows/gitleaks.yml@main
