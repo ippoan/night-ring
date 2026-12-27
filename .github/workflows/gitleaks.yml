@@ -14,4 +14,4 @@ permissions:
 jobs:
   gitleaks:
     name: Secret Scan
-    uses: ippoan/ci-workflows/.github/workflows/gitleaks.yml@feat/gitleaks-draft
+    uses: ippoan/ci-workflows/.github/workflows/gitleaks.yml@main
